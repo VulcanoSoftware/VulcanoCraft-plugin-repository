@@ -122,6 +122,36 @@ def get_user_plugins(username):
         print(f"Fout bij het laden van plugins voor gebruiker: {e}")
         return []
 
+def _apply_category_pin_for_import(plugin_data, existing_plugin, new_category, pinned_version):
+    """Werk de categorie-specifieke pin bij bij een import in een categorie.
+
+    Een pin uit een import geldt alleen voor de categorie waarvoor die is
+    meegegeven. Zonder pin krijgt de categorie een expliciet lege entry, zodat
+    een bestaande pin niet zomaar op de nieuwe categorie verschijnt.
+    """
+    if not new_category:
+        return
+
+    pinned_entries = _get_category_pin_entries(existing_plugin)
+    has_any_pin = bool(pinned_version) or bool(pinned_entries) or bool(existing_plugin.get("pinned_version"))
+    if pinned_version or has_any_pin:
+        plugin_data["pinned_entries"] = _upsert_category_pin_entry(
+            pinned_entries, new_category, pinned_version
+        )
+
+
+def _prepare_new_plugin_categories(plugin_data, new_category, pinned_version):
+    """Koppel categorie en eventuele pin aan een nieuw plugin-document"""
+    if not new_category:
+        return
+
+    plugin_data.setdefault("categories", [])
+    if new_category not in plugin_data["categories"]:
+        plugin_data["categories"].append(new_category)
+    if pinned_version:
+        plugin_data["pinned_entries"] = [{"category": new_category, "version": pinned_version}]
+
+
 def add_user_plugin(username, plugin_data):
     """Voeg plugin toe voor specifieke gebruiker"""
     try:
@@ -155,24 +185,11 @@ def add_user_plugin(username, plugin_data):
                 plugin_data["categories"] = categories
                 plugin_data["category"] = new_category if new_category else categories[0]
 
-            # Categorie-specifieke pin bijwerken: een pin uit een import geldt
-            # alleen voor de categorie waarvoor die is meegegeven.
-            if new_category:
-                pinned_entries = _get_category_pin_entries(existing_plugin)
-                has_any_pin = bool(pinned_version) or bool(pinned_entries) or bool(existing_plugin.get("pinned_version"))
-                if pinned_version or has_any_pin:
-                    plugin_data["pinned_entries"] = _upsert_category_pin_entry(
-                        pinned_entries, new_category, pinned_version
-                    )
+            _apply_category_pin_for_import(plugin_data, existing_plugin, new_category, pinned_version)
 
             db.plugins.update_one({"_id": existing_plugin["_id"]}, {"$set": plugin_data})
         else:
-            if new_category:
-                plugin_data.setdefault("categories", [])
-                if new_category not in plugin_data["categories"]:
-                    plugin_data["categories"].append(new_category)
-                if pinned_version:
-                    plugin_data["pinned_entries"] = [{"category": new_category, "version": pinned_version}]
+            _prepare_new_plugin_categories(plugin_data, new_category, pinned_version)
 
             db.plugins.insert_one(plugin_data)
 
