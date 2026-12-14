@@ -133,6 +133,9 @@ def add_user_plugin(username, plugin_data):
             return False
 
         new_category = plugin_data.get("category")
+        pinned_version = plugin_data.get("pinned_version")
+        if not isinstance(pinned_version, str) or not pinned_version.strip():
+            pinned_version = None
 
         existing_plugin = db.plugins.find_one({"url": url, "owner": username})
 
@@ -152,12 +155,25 @@ def add_user_plugin(username, plugin_data):
                 plugin_data["categories"] = categories
                 plugin_data["category"] = new_category if new_category else categories[0]
 
+            # Categorie-specifieke pin bijwerken: een pin uit een import geldt
+            # alleen voor de categorie waarvoor die is meegegeven.
+            if new_category:
+                pinned_entries = existing_plugin.get("pinned_entries")
+                pinned_entries = [e for e in pinned_entries if isinstance(e, dict)] if isinstance(pinned_entries, list) else []
+                has_any_pin = bool(pinned_version) or bool(pinned_entries) or bool(existing_plugin.get("pinned_version"))
+                if pinned_version or has_any_pin:
+                    plugin_data["pinned_entries"] = [
+                        e for e in pinned_entries if e.get("category") != new_category
+                    ] + [{"category": new_category, "version": pinned_version or ""}]
+
             db.plugins.update_one({"_id": existing_plugin["_id"]}, {"$set": plugin_data})
         else:
             if new_category:
                 plugin_data.setdefault("categories", [])
                 if new_category not in plugin_data["categories"]:
                     plugin_data["categories"].append(new_category)
+                if pinned_version:
+                    plugin_data["pinned_entries"] = [{"category": new_category, "version": pinned_version}]
 
             db.plugins.insert_one(plugin_data)
 
@@ -174,6 +190,40 @@ def delete_user_plugin(username, url):
     except Exception as e:
         print(f"Fout bij verwijderen plugin voor gebruiker: {e}")
         return False
+
+def _find_category_pin_entry(plugin, category):
+    """Zoek de categorie-specifieke pin-entry van een plugin"""
+    entries = plugin.get("pinned_entries")
+    if not isinstance(entries, list):
+        return None
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("category") == category:
+            return entry
+    return None
+
+
+def get_effective_pinned_version(plugin, category=None):
+    """Effectieve gepinde versie voor een specifieke categorie-entry.
+
+    Een expliciete categorie-entry gaat altijd voor: een lege versie betekent
+    bewust niet-gepind voor die categorie. Zonder categorie (of zonder entry
+    voor die categorie) geldt de globale 'pinned_version'.
+    """
+    if category:
+        entry = _find_category_pin_entry(plugin, category)
+        if entry is not None:
+            version = entry.get("version")
+            return version if version else None
+    return plugin.get("pinned_version") or None
+
+
+def _filter_category_pin_entries(plugin, category):
+    """Geef de pin-entries terug zonder de entry van de gegeven categorie"""
+    entries = plugin.get("pinned_entries")
+    if not isinstance(entries, list):
+        return None
+    return [e for e in entries if not (isinstance(e, dict) and e.get("category") == category)]
+
 
 def remove_user_plugin_category(username, url, category):
     """Verwijder een categorie-koppeling van een plugin voor een specifieke gebruiker"""
@@ -202,6 +252,10 @@ def remove_user_plugin_category(username, url, category):
             "categories": categories,
             "category": primary_category
         }
+
+        filtered_entries = _filter_category_pin_entries(plugin, category)
+        if filtered_entries is not None:
+            update_data["pinned_entries"] = filtered_entries
 
         result = db.plugins.update_one({"_id": plugin["_id"]}, {"$set": update_data})
         return result.modified_count > 0
@@ -738,11 +792,13 @@ def expand_plugin_categories(per_plugin_filtered, selected_category, category_in
                 for cat in plugin_cats:
                     p_copy = dict(plugin)
                     p_copy['_categoryContext'] = cat
+                    p_copy['pinned_version'] = get_effective_pinned_version(plugin, cat)
                     filtered_expanded.append(p_copy)
     else:
         for plugin in per_plugin_filtered:
             p_copy = dict(plugin)
             p_copy['_categoryContext'] = selected_category
+            p_copy['pinned_version'] = get_effective_pinned_version(plugin, selected_category)
             filtered_expanded.append(p_copy)
 
     return filtered_expanded
@@ -1836,7 +1892,11 @@ def _clear_category_plugins(username, category, delete_all):
                 if not categories and not primary_cat:
                     db.plugins.delete_one({"_id": plugin["_id"]})
                 else:
-                    db.plugins.update_one({"_id": plugin["_id"]}, {"$set": {"categories": categories, "category": primary_cat}})
+                    update_fields = {"categories": categories, "category": primary_cat}
+                    filtered_entries = _filter_category_pin_entries(plugin, category)
+                    if filtered_entries is not None:
+                        update_fields["pinned_entries"] = filtered_entries
+                    db.plugins.update_one({"_id": plugin["_id"]}, {"$set": update_fields})
                 deleted_count += 1
             else:
                 if remove_user_plugin_category(username, plugin.get("url"), category):
@@ -1876,6 +1936,7 @@ def pin_plugin_version():
         pinned_version = data.get('pinned_version')
         if pinned_version is not None:
             pinned_version = sanitize_str(pinned_version)
+        category = sanitize_str(data.get('category', ''))
 
         if not url:
             return jsonify({'error': 'Geen URL opgegeven'}), 400
@@ -1897,17 +1958,31 @@ def pin_plugin_version():
         if plugin.get('owner') != username and user_role not in ['admin', 'co-admin']:
             return jsonify({'error': 'Geen rechten om deze plugin te bewerken'}), 403
 
-        filter_query = {"url": url} if user_role in ['admin', 'co-admin'] else {"url": url, "owner": username}
+        # Alleen het gevonden document bijwerken: dezelfde plugin kan ook bij
+        # een andere eigenaar (andere server) of in een andere categorie staan,
+        # en die entries mogen niet mee gepind worden.
+        doc_filter = {"_id": plugin["_id"]}
 
-        if pinned_version:
-            db.plugins.update_many(filter_query, {"$set": {"pinned_version": pinned_version}})
+        if category:
+            entries = plugin.get("pinned_entries")
+            entries = [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
+            rest = [e for e in entries if e.get("category") != category]
+            db.plugins.update_one(
+                doc_filter,
+                {"$set": {"pinned_entries": rest + [{"category": category, "version": pinned_version or ""}]}},
+            )
+        elif pinned_version:
+            db.plugins.update_one(doc_filter, {"$set": {"pinned_version": pinned_version}})
         else:
-            db.plugins.update_many(filter_query, {"$unset": {"pinned_version": ""}})
+            db.plugins.update_one(doc_filter, {"$unset": {"pinned_version": ""}})
+
+        updated_plugin = db.plugins.find_one(doc_filter)
 
         return jsonify({
             'success': True,
             'url': url,
-            'pinned_version': pinned_version if pinned_version else None
+            'category': category,
+            'pinned_version': get_effective_pinned_version(updated_plugin, category)
         })
     except Exception as e:
         return jsonify({'error': f'Fout bij pinnen van versie: {str(e)}'}), 500

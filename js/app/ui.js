@@ -144,11 +144,11 @@ class UI {
         return { pinnedBadgeHtml, updateWarningBadgeHtml };
     }
 
-    _renderPinButton(canPin, pluginUrl, pinnedVersion) {
+    _renderPinButton(canPin, pluginUrl, pinnedVersion, categoryContext) {
         if (!canPin) return '';
         const pinBtnLabel = pinnedVersion ? i18n.t('common.change_pinned_version') : i18n.t('common.pin_version');
         const isPinnedClass = pinnedVersion ? 'is-pinned' : '';
-        return `<button class="btn-pin ${isPinnedClass} pin-version-btn" data-url="${pluginUrl || ''}" title="${pinBtnLabel}">
+        return `<button class="btn-pin ${isPinnedClass} pin-version-btn" data-url="${pluginUrl || ''}" data-category="${categoryContext || ''}" title="${pinBtnLabel}">
                 <i class="fas fa-thumbtack"></i><span>${pinBtnLabel}</span>
                </button>`;
     }
@@ -165,7 +165,7 @@ class UI {
         const titleText = plugin.title || i18n.t('common.no_title');
         const iconHtml = this._renderPluginIcon(plugin.icon, titleText);
         const { pinnedBadgeHtml, updateWarningBadgeHtml } = this._renderPinAndUpdateBadges(plugin);
-        const pinBtnHtml = this._renderPinButton(canPin, plugin.url, plugin.pinned_version);
+        const pinBtnHtml = this._renderPinButton(canPin, plugin.url, plugin.pinned_version, plugin._categoryContext);
 
         return `
             <div class="col-12 mb-4 plugin-card" style="animation: fadeIn 0.6s ease-out both;">

@@ -318,7 +318,7 @@ function _fetchPinModalVersions(plugin, state, loadingEl, versionsListEl, manual
     });
 }
 
-export function showPinVersionModal(plugin) {
+export function showPinVersionModal(plugin, category = '') {
     return new Promise((resolve) => {
         const modalEl = ensurePinVersionModalExists();
         const loadingEl = document.getElementById('pinModalLoading');
@@ -339,7 +339,7 @@ export function showPinVersionModal(plugin) {
             const finalVersion = (manualInputEl && manualInputEl.value.trim()) ? manualInputEl.value.trim() : state.selectedVersion;
             if (!finalVersion) return;
             try {
-                const res = await API.pinPluginVersion(plugin.url, finalVersion);
+                const res = await API.pinPluginVersion(plugin.url, finalVersion, category);
                 if (res.success) {
                     actionResult = { action: 'save', version: finalVersion };
                     modal.hide();
@@ -353,7 +353,7 @@ export function showPinVersionModal(plugin) {
 
         const handleUnpin = async () => {
             try {
-                const res = await API.pinPluginVersion(plugin.url, null);
+                const res = await API.pinPluginVersion(plugin.url, null, category);
                 if (res.success) {
                     actionResult = { action: 'unpin', version: null };
                     modal.hide();

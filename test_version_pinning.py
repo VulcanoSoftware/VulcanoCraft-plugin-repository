@@ -116,6 +116,143 @@ class TestVersionPinning(unittest.TestCase):
         plugin = db.plugins.find_one({'url': 'https://modrinth.com/plugin/test-plugin'})
         self.assertEqual(plugin.get('pinned_version'), '1.1.0')
 
+    def test_pin_version_with_category_scopes_pin_to_entry(self):
+        db.plugins.update_one(
+            {'url': 'https://modrinth.com/plugin/test-plugin'},
+            {'$set': {'categories': ['Survival', 'Creative'], 'category': 'Survival'}}
+        )
+        self.login('owner_user', 'password123')
+        res = self.client.post('/api/plugin/pin_version', json={
+            'url': 'https://modrinth.com/plugin/test-plugin',
+            'category': 'Survival',
+            'pinned_version': '1.2.3 (1.21)'
+        })
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertTrue(data.get('success'))
+        self.assertEqual(data.get('pinned_version'), '1.2.3 (1.21)')
+
+        plugin = db.plugins.find_one({'url': 'https://modrinth.com/plugin/test-plugin'})
+        entry = webserver._find_category_pin_entry(plugin, 'Survival')
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry.get('version'), '1.2.3 (1.21)')
+        self.assertEqual(webserver.get_effective_pinned_version(plugin, 'Survival'), '1.2.3 (1.21)')
+        self.assertIsNone(webserver.get_effective_pinned_version(plugin, 'Creative'))
+
+    def test_unpin_with_category_does_not_reveal_global_pin(self):
+        db.plugins.update_one(
+            {'url': 'https://modrinth.com/plugin/test-plugin'},
+            {'$set': {
+                'categories': ['Survival', 'Creative'],
+                'category': 'Survival',
+                'pinned_version': '1.0.0',
+                'pinned_entries': [{'category': 'Survival', 'version': '1.0.0'}]
+            }}
+        )
+        self.login('owner_user', 'password123')
+        res = self.client.post('/api/plugin/pin_version', json={
+            'url': 'https://modrinth.com/plugin/test-plugin',
+            'category': 'Survival',
+            'pinned_version': None
+        })
+        self.assertEqual(res.status_code, 200)
+        self.assertIsNone(res.get_json().get('pinned_version'))
+
+        plugin = db.plugins.find_one({'url': 'https://modrinth.com/plugin/test-plugin'})
+        self.assertIsNone(webserver.get_effective_pinned_version(plugin, 'Survival'))
+
+    def test_pin_version_does_not_affect_other_owners(self):
+        db.plugins.insert_one({
+            'url': 'https://modrinth.com/plugin/test-plugin',
+            'title': 'Test Plugin',
+            'owner': 'other_user',
+            'version': '1.0.0'
+        })
+        self.login('admin_user', 'admin123')
+        res = self.client.post('/api/plugin/pin_version', json={
+            'url': 'https://modrinth.com/plugin/test-plugin',
+            'pinned_version': '9.9.9'
+        })
+        self.assertEqual(res.status_code, 200)
+
+        own = db.plugins.find_one({'url': 'https://modrinth.com/plugin/test-plugin', 'owner': 'owner_user'})
+        other = db.plugins.find_one({'url': 'https://modrinth.com/plugin/test-plugin', 'owner': 'other_user'})
+        self.assertEqual(own.get('pinned_version'), '9.9.9')
+        self.assertNotIn('pinned_version', other)
+
+    def test_public_api_resolves_pin_per_category(self):
+        db.plugins.update_one(
+            {'url': 'https://modrinth.com/plugin/test-plugin'},
+            {'$set': {
+                'categories': ['Survival', 'Creative'],
+                'category': 'Survival',
+                'pinned_version': '1.0.0',
+                'pinned_entries': [
+                    {'category': 'Survival', 'version': '1.2.3 (1.21)'},
+                    {'category': 'Creative', 'version': ''}
+                ]
+            }}
+        )
+        self.login('owner_user', 'password123')
+
+        res = self.client.get('/api/plugins/public?category=Survival')
+        plugins = res.get_json().get('plugins', [])
+        survival = next(p for p in plugins if p['url'] == 'https://modrinth.com/plugin/test-plugin')
+        self.assertEqual(survival.get('_categoryContext'), 'Survival')
+        self.assertEqual(survival.get('pinned_version'), '1.2.3 (1.21)')
+
+        res = self.client.get('/api/plugins/public?category=Creative')
+        plugins = res.get_json().get('plugins', [])
+        creative = next(p for p in plugins if p['url'] == 'https://modrinth.com/plugin/test-plugin')
+        self.assertEqual(creative.get('_categoryContext'), 'Creative')
+        self.assertIsNone(creative.get('pinned_version'))
+
+    def test_add_plugin_pin_from_import_is_scoped_to_category(self):
+        self.login('owner_user', 'password123')
+        res = self.client.post('/add_plugin', json={'plugin_data': {
+            'url': 'https://modrinth.com/plugin/imported',
+            'title': 'Imported',
+            'category': 'Lobby',
+            'pinned_version': '2.4.1 (1.21.6)'
+        }})
+        self.assertEqual(res.status_code, 200)
+
+        res = self.client.post('/add_plugin', json={'plugin_data': {
+            'url': 'https://modrinth.com/plugin/imported',
+            'title': 'Imported',
+            'category': 'Survival'
+        }})
+        self.assertEqual(res.status_code, 200)
+
+        plugin = db.plugins.find_one({'url': 'https://modrinth.com/plugin/imported', 'owner': 'owner_user'})
+        self.assertEqual(plugin.get('pinned_version'), '2.4.1 (1.21.6)')
+        self.assertEqual(webserver.get_effective_pinned_version(plugin, 'Lobby'), '2.4.1 (1.21.6)')
+        self.assertIsNone(webserver.get_effective_pinned_version(plugin, 'Survival'))
+
+    def test_remove_category_cleanup_pinned_entry(self):
+        db.plugins.update_one(
+            {'url': 'https://modrinth.com/plugin/test-plugin'},
+            {'$set': {
+                'categories': ['Survival', 'Creative'],
+                'category': 'Survival',
+                'pinned_entries': [
+                    {'category': 'Survival', 'version': '1.2.3'},
+                    {'category': 'Creative', 'version': '2.0.0'}
+                ]
+            }}
+        )
+        self.login('owner_user', 'password123')
+        res = self.client.post('/delete_plugin', json={
+            'url': 'https://modrinth.com/plugin/test-plugin',
+            'category': 'Survival'
+        })
+        self.assertEqual(res.status_code, 200)
+
+        plugin = db.plugins.find_one({'url': 'https://modrinth.com/plugin/test-plugin'})
+        self.assertIsNotNone(plugin)
+        self.assertIsNone(webserver._find_category_pin_entry(plugin, 'Survival'))
+        self.assertEqual(webserver.get_effective_pinned_version(plugin, 'Creative'), '2.0.0')
+
     def test_pin_version_unauthenticated(self):
         res = self.client.post('/api/plugin/pin_version', json={
             'url': 'https://modrinth.com/plugin/test-plugin',
