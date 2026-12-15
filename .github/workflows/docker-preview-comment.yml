@@ -21,7 +21,7 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
     permissions:
       contents: read
-      actions: read
+      actions: write
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -44,6 +44,7 @@ jobs:
           ARTIFACT=$(jq -r .artifact_name "$REPORT")
           COMPOSE_URL=$(jq -r .compose_url "$REPORT")
           GENERATOR_URL=$(jq -r .generator_url "$REPORT")
+          PAGES_URL=$(jq -r .pages_url "$REPORT")
           RUN_URL=$(jq -r .run_url "$REPORT")
           SHORT_SHA="${SHA:0:7}"
 
@@ -60,7 +61,7 @@ jobs:
           curl -sLO __COMPOSE_URL__
           ```
 
-          **`.env`** — skip if you already have one. Otherwise open the [config generator of this exact commit](__GENERATOR_URL__), fill in the form and click **Download .env** into this folder.
+          **`.env`** — skip if you already have one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR; the generator of this exact commit lives [here](__GENERATOR_URL__)).
 
           **Start the stack** (one-liner; pulls the preview image `__IMAGE__:__TAG__` straight from GHCR):
 
@@ -83,7 +84,7 @@ jobs:
           curl -sLO __COMPOSE_URL__
           ```
 
-          **`.env`** — skip if you already have one. Otherwise open the [config generator of this exact commit](__GENERATOR_URL__), fill in the form and click **Download .env** into this folder.
+          **`.env`** — skip if you already have one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR; the generator of this exact commit lives [here](__GENERATOR_URL__)).
 
           **Preview image** — this PR comes from a fork, so the image cannot be pushed to GHCR with the PR's read-only token; download artifact `__ARTIFACT__` from [the workflow run](__RUN_URL__), unpack it into this folder, then load it:
 
@@ -101,7 +102,7 @@ jobs:
           EOF
           fi
 
-          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g; s|__GENERATOR_URL__|'"$GENERATOR_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md
+          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g; s|__GENERATOR_URL__|'"$GENERATOR_URL"'|g; s|__PAGES_URL__|'"$PAGES_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md
 
           MARKER='<!-- vulcanocraft-preview-image -->'
           COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" \
@@ -116,3 +117,8 @@ jobs:
               "repos/${{ github.repository }}/issues/$PR/comments" > /dev/null
             echo "Posted preview comment on PR #$PR"
           fi
+
+      - name: Refresh the Pages previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-pages.yml --repo "${{ github.repository }}" --ref main

@@ -31,10 +31,35 @@ jobs:
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Assemble the Pages site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site previews
+          cp -r config_generator/. site/
+          gh api --paginate "repos/${{ github.repository }}/pulls?state=open&per_page=100" \
+            --jq '.[] | [.number, .head.repo.full_name, .head.ref] | @tsv' > /tmp/prs.tsv
+          while IFS=$'\t' read -r pr head_repo head_ref; do
+            echo "Fetching config generator from PR #$pr ($head_repo@$head_ref)"
+            rm -rf "previews/$pr" && mkdir -p "previews/$pr"
+            if gh api "repos/$head_repo/tarball/$head_ref" \
+                | tar -xz -C "previews/$pr" --strip-components=2 \
+                    --wildcards '*/config_generator/*' 2>/dev/null \
+                && [ -e "previews/$pr/index.html" ]; then
+              echo "  -> previews/$pr"
+            else
+              echo "  -> no config_generator, skipping"
+              rm -rf "previews/$pr"
+            fi
+          done < /tmp/prs.tsv
+          if [ -n "$(ls -A previews 2>/dev/null)" ]; then
+            cp -r previews site/previews
+          fi
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './config_generator'
+          path: './site'
 
   deploy:
     name: Deploy to GitHub Pages
