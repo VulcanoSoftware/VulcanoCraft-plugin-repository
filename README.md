@@ -29,6 +29,8 @@ It includes a modern web interface for browsing plugins and a Docker-first deplo
 ├── create_admin.py         # CLI tool to create an admin user
 ├── docker-compose.yml      # Docker stack (app + mongo + cron + backup)
 ├── Dockerfile              # Image for the app / cron
+├── .github/
+│   └── workflows/          # CI: GHCR image publish (docker-image.yml) and Pages deploy (deploy-pages.yml)
 ├── .env                    # Sensitive configuration (not in git)
 ├── fetchers/               # Platform-specific scrapers (Spigot, Modrinth, CurseForge, ...)
 │   ├── author.py
@@ -158,7 +160,8 @@ Make sure Docker and Docker Compose are installed.
 
 1. Make sure `.env` is filled in correctly (see above).
 
-2. Build and start all services:
+2. Clone the repository and start the stack:
+
 ```bash
 git clone https://github.com/VulcanoSoftware/VulcanoCraft-plugin-repository.git
 ```
@@ -167,15 +170,25 @@ git clone https://github.com/VulcanoSoftware/VulcanoCraft-plugin-repository.git
 cd VulcanoCraft-plugin-repository
 ```
 
+**Option A – prebuilt image (fastest).** GitHub Actions publishes a multi-architecture image (`linux/amd64` + `linux/arm64`) to GHCR on every change to `main`. Pull it and start:
+
+```bash
+docker compose pull app cron && docker compose up -d
+```
+
+**Option B – build it yourself.** Build the image locally and start:
+
 ```bash
 docker compose build app && docker compose up -d
 ```
 
-This starts:
+Both options start the same stack:
 - `app` – Flask app behind a production WSGI server (`gunicorn`) on port `8000`
 - `mongo` – MongoDB with persistent data in `./mongo-live-data` in the project root
 - `cron` – Updater that regularly refreshes plugins
 - `backup` – Optional backup service (depending on `ENABLE_BACKUPS`)
+
+The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository`. Available tags: `latest` (current `main`), release tags such as `1.2` and `1.2.3`, and `sha-<commit>` tags for every build. The package is public; if a pull fails with `denied`, check the package's visibility on the GitHub releases page of the repository.
 
 3. Create an admin account inside the container (one-time):
 
@@ -292,8 +305,9 @@ To run on a Raspberry Pi 4 (or another ARM64 server) with Docker:
 - Install Docker and Docker Compose in the standard way for your distribution.
 - Clone this repository and create a `.env` file as described above.
 - Start the stack in exactly the same way:
-  - `docker compose build app`
+  - `docker compose pull app cron` (the published GHCR image is a multi-architecture build that includes `linux/arm64`)
   - `docker compose up -d`
+  - or, if you prefer to build locally: `docker compose build app && docker compose up -d`
 >
 Docker will automatically pull the correct `python:3.11-slim` and `mongo:4.4` images for your CPU architecture (including `linux/arm64`). No extra configuration is required.
 >

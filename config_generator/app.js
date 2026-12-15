@@ -191,7 +191,13 @@ document.addEventListener('DOMContentLoaded', () => {
           <strong>Save Configuration:</strong> Click <code class="text-success">Download .env</code> above and place the <code>.env</code> file in the root directory of your project.
         </li>
         <li class="mb-3">
-          <strong>Build &amp; Start Stack:</strong> Run Docker Compose to launch Flask WSGI (${port}), MongoDB, cron, and optional backups:
+          <strong>Start Stack:</strong> Pull the prebuilt multi-architecture image (published to GHCR by GitHub Actions) or build it yourself, then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:
+          <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
+            <code>docker compose pull app cron &amp;&amp; docker compose up -d</code>
+            <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose pull app cron &amp;&amp; docker compose up -d" title="Copy command">
+              <i class="fa-solid fa-copy"></i>
+            </button>
+          </div>
           <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
             <code>docker compose build app &amp;&amp; docker compose up -d</code>
             <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose build app &amp;&amp; docker compose up -d" title="Copy command">
@@ -248,7 +254,14 @@ document.addEventListener('DOMContentLoaded', () => {
           <strong>Requirements &amp; Architecture:</strong> Requires a 64-bit OS (e.g., Raspberry Pi OS 64-bit or Ubuntu Server 64-bit). The Docker stack pins <code>mongo:4.4.18</code> to guarantee ARMv8 CPU compatibility.
         </li>
         <li class="mb-3">
-          <strong>Build &amp; Launch Stack:</strong>
+          <strong>Launch Stack:</strong> The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so pulling works on ARM64 too:
+          <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
+            <code>docker compose pull app cron &amp;&amp; docker compose up -d</code>
+            <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose pull app cron &amp;&amp; docker compose up -d" title="Copy command">
+              <i class="fa-solid fa-copy"></i>
+            </button>
+          </div>
+          Or build the image locally:
           <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
             <code>docker compose build app &amp;&amp; docker compose up -d</code>
             <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose build app &amp;&amp; docker compose up -d" title="Copy command">
