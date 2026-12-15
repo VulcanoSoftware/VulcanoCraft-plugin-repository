@@ -618,18 +618,37 @@ body {
 
 /* Category badge (shown on plugin cards in the all-categories view) */
 .category-badge {
-  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+  background: linear-gradient(135deg, #0d9488 0%, #059669 100%);
   color: white;
-  padding: 0.5rem 1rem;
-  border-radius: 20px;
-  font-weight: 500;
+  padding: 0.4rem 0.9rem;
+  border-radius: 15px;
+  font-weight: 700;
   font-size: 0.9rem;
-  animation: fadeIn 0.6s ease-out;
+  box-shadow: 0 3px 10px rgba(5, 150, 105, 0.3);
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-height: 36px;
-  max-width: 180px;
+  gap: 0.4rem;
+  margin: 0.3rem;
+  animation: fadeIn 0.6s ease-out;
+  max-width: 200px;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.category-badge:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 14px rgba(5, 150, 105, 0.4);
+}
+
+.category-badge-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.25);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.category-badge-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -155,7 +155,12 @@ class UI {
 
     _renderCategoryBadge(plugin, activeCategory) {
         if (activeCategory || !plugin._categoryContext) return '';
-        return `<span class="category-badge" title="${i18n.t('counter.category')}: ${plugin._categoryContext}">${plugin._categoryContext}</span>`;
+        const name = plugin._categoryContext;
+        const icon = (this.categoryIcons && this.categoryIcons.get(name)) || 'images/server-icon.png';
+        return `<span class="category-badge" title="${i18n.t('counter.category')}: ${name}">
+                    <img src="${icon}" alt="" class="category-badge-icon" onerror="this.style.display='none'">
+                    <span class="category-badge-text">${name}</span>
+                </span>`;
     }
 
     _createPluginCard(plugin, authStatus, currentUser, activeCategory = '') {
@@ -379,6 +384,11 @@ class UI {
         const sortedCategories = Array.from(categoryMap.values()).sort((a, b) =>
             (a.name || '').localeCompare(b.name || '')
         );
+
+        this.categoryIcons = new Map();
+        categoryMap.forEach((cat, name) => {
+            this.categoryIcons.set(name, (cat.show_image && cat.image_url) ? cat.image_url : 'images/server-icon.png');
+        });
 
         const allText = i18n.t('sidebar.all');
         const pluginsWord = i18n.t('common.plugins');
