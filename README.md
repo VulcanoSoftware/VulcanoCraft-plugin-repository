@@ -30,7 +30,7 @@ It includes a modern web interface for browsing plugins and a Docker-first deplo
 ├── docker-compose.yml      # Docker stack (app + mongo + cron + backup)
 ├── Dockerfile              # Image for the app / cron
 ├── .github/
-│   └── workflows/          # CI: GHCR image publish (docker-image.yml) and Pages deploy (deploy-pages.yml)
+│   └── workflows/          # CI: GHCR image publish (docker-image.yml), PR preview builds (docker-preview.yml) and Pages deploy (deploy-pages.yml)
 ├── .env                    # Sensitive configuration (not in git)
 ├── fetchers/               # Platform-specific scrapers (Spigot, Modrinth, CurseForge, ...)
 │   ├── author.py
@@ -188,7 +188,21 @@ Both options start the same stack:
 - `cron` – Updater that regularly refreshes plugins
 - `backup` – Optional backup service (depending on `ENABLE_BACKUPS`)
 
-The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository`. Available tags: `latest` (current `main`), release tags such as `1.2` and `1.2.3`, and `sha-<commit>` tags for every build. The package is public; if a pull fails with `denied`, check the package's visibility on the GitHub releases page of the repository.
+The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository`. Available tags: `latest` (current `main`), release tags such as `1.2` and `1.2.3`, `sha-<commit>` tags for every build, and `pr-<number>` preview tags for pull requests. The package is public; if a pull fails with `denied`, check the package's visibility on the GitHub releases page of the repository.
+
+#### Testing a pull request preview image
+
+Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
+
+```bash
+VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-154-f7209a6 docker compose pull app cron && docker compose up -d
+```
+
+For pull requests from forks, the image is attached to the workflow run as a downloadable artifact instead of a GHCR push. Download it from the run's *Artifacts* section, load it, and start the stack as above with the loaded tag:
+
+```bash
+docker load < vulcanocraft-preview-pr-154-f7209a6.tar.gz
+```
 
 3. Create an admin account inside the container (one-time):
 
