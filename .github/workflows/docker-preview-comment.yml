@@ -27,9 +27,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download preview report
-        run: gh run download "${{ github.event.workflow_run.id }}" \
-          --repo "${{ github.repository }}" \
-          --name preview-report --dir /tmp/preview-report
+        run: |
+          gh run download "${{ github.event.workflow_run.id }}" \
+            --repo "${{ github.repository }}" \
+            --name preview-report \
+            --dir /tmp/preview-report
 
       - name: Post or update PR comment
         run: |
