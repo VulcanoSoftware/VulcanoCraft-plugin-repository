@@ -212,8 +212,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function getPullCmd() {
     if (previewContext) {
-      const img = `${previewContext.image}:${previewContext.tag}`;
-      return `VULANOCRAFT_IMAGE=${img} docker compose pull app cron && VULANOCRAFT_IMAGE=${img} docker compose up -d`;
+      return 'docker compose pull app cron && docker compose up -d';
     }
     return PULL_CMD;
   }
@@ -283,7 +282,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pull = currentImageMode === 'pull';
     let intro;
     if (pull && previewContext) {
-      intro = `This is the preview generator for <strong>PR #${previewContext.pr}</strong>: the command below pulls this PR's own preview image <code>${previewContext.image}:${previewContext.tag}</code> (its latest commit). In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
+      intro = `This is the preview generator for <strong>PR #${previewContext.pr}</strong>: the <code>.env</code> you download here already points at this PR's own preview image <code>${previewContext.image}:${previewContext.tag}</code> (its latest commit), so the command below works as-is in any shell. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
     } else if (pull && isArm64) {
       intro = `The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so downloading it works on ARM64 too. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
     } else if (pull) {
@@ -471,6 +470,10 @@ document.addEventListener('DOMContentLoaded', () => {
     envContent += buildApiSection(cfKey, ghToken);
     envContent += buildBackupSection(backups, interval);
     envContent += buildCustomSection();
+    if (previewContext) {
+      envContent += `# VulcanoCraft PR preview image (added by the PR #${previewContext.pr} preview generator)\n` +
+        `VULANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n\n`;
+    }
 
     elements.envPreview.textContent = envContent;
     renderDeploymentInstructions();
