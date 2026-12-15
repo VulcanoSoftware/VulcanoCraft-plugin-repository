@@ -42,6 +42,8 @@ jobs:
           IMAGE=$(jq -r .image "$REPORT")
           MODE=$(jq -r .mode "$REPORT")
           ARTIFACT=$(jq -r .artifact_name "$REPORT")
+          CONFIG_ARTIFACT=$(jq -r .config_artifact "$REPORT")
+          COMPOSE_URL=$(jq -r .compose_url "$REPORT")
           RUN_URL=$(jq -r .run_url "$REPORT")
           SHORT_SHA="${SHA:0:7}"
 
@@ -50,15 +52,17 @@ jobs:
           <!-- vulcanocraft-preview-image -->
           ## 🐳 Preview build ready — `__TAG__` (commit `__SHORT_SHA__`)
 
-          **1. Get the two files** in a fresh folder:
+          To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (pulled in the last step).
+
+          **`docker-compose.yml`** — skip if you already have one (e.g. from a clone or an earlier test). Otherwise grab it from this PR's branch:
 
           ```bash
-          mkdir vulcanocraft-preview && cd vulcanocraft-preview
-          curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml
-          curl -sL -o .env https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/.env.example
+          curl -sLO __COMPOSE_URL__
           ```
 
-          **2. Run the preview stack** (one-liner; the tag is pinned to this commit):
+          **`.env`** — skip if you already have one. Otherwise generate it with the config generator of this exact commit: download artifact `__CONFIG_ARTIFACT__` from [the workflow run](__RUN_URL__), unzip it, open `config_generator/index.html` in your browser, fill in the form and click **Download .env** into this folder.
+
+          **Start the stack** (one-liner; pulls the preview image, whose tag is pinned to this commit):
 
           ```bash
           VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
@@ -71,21 +75,23 @@ jobs:
           <!-- vulcanocraft-preview-image -->
           ## 🐳 Preview build ready — `__TAG__` (commit `__SHORT_SHA__`)
 
-          **1. Get the two files** in a fresh folder:
+          To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (loaded below).
+
+          **`docker-compose.yml`** — skip if you already have one (e.g. from a clone or an earlier test). Otherwise grab it from this PR's branch:
 
           ```bash
-          mkdir vulcanocraft-preview && cd vulcanocraft-preview
-          curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml
-          curl -sL -o .env https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/.env.example
+          curl -sLO __COMPOSE_URL__
           ```
 
-          **2. Load the preview image** — download artifact [`__ARTIFACT__`](__RUN_URL__) from the run's *Artifacts* section, unpack it into this folder, then:
+          **`.env`** — skip if you already have one. Otherwise generate it with the config generator of this exact commit: download artifact `__CONFIG_ARTIFACT__` from [the workflow run](__RUN_URL__), unzip it, open `config_generator/index.html` in your browser, fill in the form and click **Download .env** into this folder.
+
+          **Preview image** — download artifact `__ARTIFACT__` from [the workflow run](__RUN_URL__), unpack it into this folder, then load it:
 
           ```bash
           docker load < __ARTIFACT__.tar.gz
           ```
 
-          **3. Run the preview stack** (one-liner):
+          **Start the stack** (one-liner):
 
           ```bash
           VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
@@ -95,7 +101,7 @@ jobs:
           EOF
           fi
 
-          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g' /tmp/preview-comment.md
+          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g; s|__CONFIG_ARTIFACT__|'"$CONFIG_ARTIFACT"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md
 
           MARKER='<!-- vulcanocraft-preview-image -->'
           COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" \
