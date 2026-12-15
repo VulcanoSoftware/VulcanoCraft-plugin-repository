@@ -38,6 +38,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // Current deployment method: 'docker', 'local', or 'arm64'
   let currentDeployMethod = 'docker';
 
+  // How the app containers get their image: 'pull' (prebuilt from GHCR) or 'build'
+  let currentImageMode = 'pull';
+
   // Store non-standard / additional custom variables loaded from uploaded .env files
   let customEnvVars = {};
 
@@ -184,27 +187,59 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.readAsText(file);
   }
 
+  const PULL_CMD = 'docker compose pull app cron && docker compose up -d';
+  const BUILD_CMD = 'docker compose build app && docker compose up -d';
+
+  function getImageModeToggle() {
+    const pullActive = currentImageMode === 'pull';
+    return `
+          <div class="btn-group btn-group-sm mt-2" role="group" aria-label="Choose image source">
+            <button type="button" class="btn ${pullActive ? 'btn-warning' : 'btn-outline-warning'} btn-image-mode" data-mode="pull" title="Download the prebuilt image from GHCR">
+              <i class="fa-solid fa-download me-1"></i>Pull prebuilt image
+            </button>
+            <button type="button" class="btn ${pullActive ? 'btn-outline-warning' : 'btn-warning'} btn-image-mode" data-mode="build" title="Build the image yourself from source">
+              <i class="fa-solid fa-hammer me-1"></i>Build it yourself
+            </button>
+          </div>`;
+  }
+
+  function cmdBlock(cmd) {
+    const escaped = cmd.replace(/&/g, '&amp;');
+    return `
+          <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
+            <code>${escaped}</code>
+            <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="${escaped}" title="Copy command">
+              <i class="fa-solid fa-copy"></i>
+            </button>
+          </div>`;
+  }
+
+  function getStackStartStep(port, isArm64) {
+    const pull = currentImageMode === 'pull';
+    const intro = pull
+      ? (isArm64
+        ? `The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so downloading it works on ARM64 too. Pull it and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`
+        : `Download the prebuilt multi-architecture image from GHCR (published automatically by GitHub Actions) and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`)
+      : (isArm64
+        ? `Build the image locally from the repository source (Docker pulls the correct <code>linux/arm64</code> base images automatically), then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`
+        : `Build the image locally from the repository source, then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`);
+
+    return `
+        <li class="mb-3">
+          <strong>Start Stack:</strong>
+          ${getImageModeToggle()}
+          <p class="fs-7 text-secondary mt-2 mb-1">${intro}</p>
+          ${cmdBlock(pull ? PULL_CMD : BUILD_CMD)}
+        </li>`;
+  }
+
   function getDockerInstructions(port) {
     return `
       <ol class="mb-0 ps-3">
         <li class="mb-3">
           <strong>Save Configuration:</strong> Click <code class="text-success">Download .env</code> above and place the <code>.env</code> file in the root directory of your project.
         </li>
-        <li class="mb-3">
-          <strong>Start Stack:</strong> Pull the prebuilt multi-architecture image (published to GHCR by GitHub Actions) or build it yourself, then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:
-          <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
-            <code>docker compose pull app cron &amp;&amp; docker compose up -d</code>
-            <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose pull app cron &amp;&amp; docker compose up -d" title="Copy command">
-              <i class="fa-solid fa-copy"></i>
-            </button>
-          </div>
-          <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
-            <code>docker compose build app &amp;&amp; docker compose up -d</code>
-            <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose build app &amp;&amp; docker compose up -d" title="Copy command">
-              <i class="fa-solid fa-copy"></i>
-            </button>
-          </div>
-        </li>
+        ${getStackStartStep(port, false)}
         <li class="mb-3">
           <strong>Create Initial Admin Account:</strong>
           <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
@@ -253,22 +288,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <li class="mb-3">
           <strong>Requirements &amp; Architecture:</strong> Requires a 64-bit OS (e.g., Raspberry Pi OS 64-bit or Ubuntu Server 64-bit). The Docker stack pins <code>mongo:4.4.18</code> to guarantee ARMv8 CPU compatibility.
         </li>
-        <li class="mb-3">
-          <strong>Launch Stack:</strong> The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so pulling works on ARM64 too:
-          <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
-            <code>docker compose pull app cron &amp;&amp; docker compose up -d</code>
-            <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose pull app cron &amp;&amp; docker compose up -d" title="Copy command">
-              <i class="fa-solid fa-copy"></i>
-            </button>
-          </div>
-          Or build the image locally:
-          <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
-            <code>docker compose build app &amp;&amp; docker compose up -d</code>
-            <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose build app &amp;&amp; docker compose up -d" title="Copy command">
-              <i class="fa-solid fa-copy"></i>
-            </button>
-          </div>
-        </li>
+        ${getStackStartStep(port, true)}
         <li>
           <strong>Access Application:</strong> Open browser at <a href="http://localhost:${port}" target="_blank" class="text-info fw-bold text-decoration-none">http://localhost:${port}</a>.
         </li>
@@ -291,6 +311,18 @@ document.addEventListener('DOMContentLoaded', () => {
         navigator.clipboard.writeText(cmd)
           .then(() => showToast('Command copied to clipboard!'))
           .catch(() => showToast('Failed to copy command', false));
+      });
+    });
+
+    elements.deploymentInstructions.querySelectorAll('.btn-image-mode').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-mode');
+        if (mode === currentImageMode) return;
+        currentImageMode = mode;
+        renderDeploymentInstructions();
+        showToast(mode === 'pull'
+          ? 'Switched to downloading the prebuilt image from GHCR'
+          : 'Switched to building the image yourself');
       });
     });
   }
