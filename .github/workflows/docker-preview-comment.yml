@@ -22,6 +22,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      packages: write
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -33,6 +34,24 @@ jobs:
             --name preview-report \
             --dir /tmp/preview-report
 
+      - name: Push fork image to GHCR
+        run: |
+          if [ "$(jq -r .mode /tmp/preview-report/preview-report.json)" != "artifact" ]; then
+            echo "Image was already pushed to GHCR by the build workflow"
+            exit 0
+          fi
+          TAG=$(jq -r .tag /tmp/preview-report/preview-report.json)
+          IMAGE=$(jq -r .image /tmp/preview-report/preview-report.json)
+          ARTIFACT=$(jq -r .artifact_name /tmp/preview-report/preview-report.json)
+          gh run download "${{ github.event.workflow_run.id }}" \
+            --repo "${{ github.repository }}" \
+            --name "$ARTIFACT" \
+            --dir /tmp/preview-image
+          echo "${{ github.token }}" | docker login ghcr.io \
+            -u "${{ github.actor }}" --password-stdin
+          docker load < "/tmp/preview-image/vulcanocraft-preview-$TAG.tar.gz"
+          docker push "$IMAGE:$TAG"
+
       - name: Post or update PR comment
         run: |
           REPORT=/tmp/preview-report/preview-report.json
@@ -40,15 +59,11 @@ jobs:
           SHA=$(jq -r .sha "$REPORT")
           TAG=$(jq -r .tag "$REPORT")
           IMAGE=$(jq -r .image "$REPORT")
-          MODE=$(jq -r .mode "$REPORT")
-          ARTIFACT=$(jq -r .artifact_name "$REPORT")
           COMPOSE_URL=$(jq -r .compose_url "$REPORT")
           PAGES_URL=$(jq -r .pages_url "$REPORT")
-          RUN_URL=$(jq -r .run_url "$REPORT")
           SHORT_SHA="${SHA:0:7}"
 
-          if [ "$MODE" = "push" ]; then
-            cat > /tmp/preview-comment.md <<'EOF'
+          cat > /tmp/preview-comment.md <<'EOF'
           <!-- vulcanocraft-preview-image -->
           ## 🐳 Preview build ready — `__TAG__` (commit `__SHORT_SHA__`)
 
@@ -70,38 +85,8 @@ jobs:
 
           Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
           EOF
-          else
-            cat > /tmp/preview-comment.md <<'EOF'
-          <!-- vulcanocraft-preview-image -->
-          ## 🐳 Preview build ready — `__TAG__` (commit `__SHORT_SHA__`)
 
-          To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (loaded below).
-
-          **`docker-compose.yml`** — skip if you already have one (e.g. from a clone or an earlier test). Otherwise grab it from this PR's branch:
-
-          ```bash
-          curl -sLO __COMPOSE_URL__
-          ```
-
-          **`.env`** — skip if you already have one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR).
-
-          **Preview image** — this PR comes from a fork, so the image cannot be pushed to GHCR with the PR's read-only token; download artifact `__ARTIFACT__` from [the workflow run](__RUN_URL__), unpack it into this folder, then load it:
-
-          ```bash
-          docker load < __ARTIFACT__.tar.gz
-          ```
-
-          **Start the stack** (one-liner):
-
-          ```bash
-          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
-          ```
-
-          Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
-          EOF
-          fi
-
-          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g; s|__PAGES_URL__|'"$PAGES_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md
+          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__PAGES_URL__|'"$PAGES_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md
 
           MARKER='<!-- vulcanocraft-preview-image -->'
           COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" \
