@@ -1,0 +1,106 @@
+name: Build PR Preview Image
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: 'docker-preview-${{ github.event.pull_request.number }}'
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Preview image (pr-${{ github.event.pull_request.number }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      issues: write
+    env:
+      PREVIEW_TAG: pr-${{ github.event.pull_request.number }}
+      IMAGE: ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build preview image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: vulcanocraft-preview:${{ env.PREVIEW_TAG }}
+          cache-from: |
+            type=gha,scope=linux/amd64
+            type=gha,scope=preview-${{ github.event.pull_request.number }}
+          cache-to: type=gha,mode=max,scope=preview-${{ github.event.pull_request.number }}
+
+      - name: Determine whether the image can be pushed to GHCR
+        run: |
+          if [ "${{ github.event.pull_request.head.repo.full_name }}" = "${{ github.repository }}" ]; then
+            echo "CAN_PUSH=true" >> "$GITHUB_ENV"
+          else
+            echo "CAN_PUSH=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Log in to GitHub Container Registry
+        if: env.CAN_PUSH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push preview image to GHCR
+        if: env.CAN_PUSH == 'true'
+        run: |
+          docker tag "vulcanocraft-preview:${{ env.PREVIEW_TAG }}" "$IMAGE:${{ env.PREVIEW_TAG }}"
+          docker push "$IMAGE:${{ env.PREVIEW_TAG }}"
+
+      - name: Export image for fork pull requests
+        if: env.CAN_PUSH == 'false'
+        run: docker save "vulcanocraft-preview:${{ env.PREVIEW_TAG }}" | gzip > "vulcanocraft-preview-${{ env.PREVIEW_TAG }}.tar.gz"
+
+      - name: Upload image artifact
+        if: env.CAN_PUSH == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-image-${{ env.PREVIEW_TAG }}
+          path: vulcanocraft-preview-${{ env.PREVIEW_TAG }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Post or update PR test instructions
+        if: env.CAN_PUSH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          MARKER='<!-- vulcanocraft-preview-image -->'
+          cat > /tmp/preview-comment.md <<'EOF'
+          <!-- vulcanocraft-preview-image -->
+          :ship: Preview image for this PR (commit `__SHA__`) is on GHCR. Test it with:
+
+          ```bash
+          VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && docker compose up -d
+          ```
+          EOF
+          sed -i "s/__SHA__/${SHA:0:7}/; s/__IMAGE__/$IMAGE/; s/__TAG__/$PREVIEW_TAG/" /tmp/preview-comment.md
+          COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
+            --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" \
+            | head -n1)
+          if [ -n "$COMMENT_ID" ]; then
+            gh api -X PATCH -F body=@/tmp/preview-comment.md \
+              "repos/${{ github.repository }}/issues/comments/$COMMENT_ID" > /dev/null
+          else
+            gh api -X POST -F body=@/tmp/preview-comment.md \
+              "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" > /dev/null
+          fi
