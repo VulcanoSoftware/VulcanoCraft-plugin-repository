@@ -20,7 +20,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-      issues: write
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       IMAGE: ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository
@@ -72,7 +71,9 @@ jobs:
 
       - name: Export image for fork pull requests
         if: env.CAN_PUSH == 'false'
-        run: docker save "vulcanocraft-preview:${{ env.PREVIEW_TAG }}" | gzip > "vulcanocraft-preview-${{ env.PREVIEW_TAG }}.tar.gz"
+        run: |
+          docker tag "vulcanocraft-preview:${{ env.PREVIEW_TAG }}" "$IMAGE:${{ env.PREVIEW_TAG }}"
+          docker save "$IMAGE:${{ env.PREVIEW_TAG }}" | gzip > "vulcanocraft-preview-${{ env.PREVIEW_TAG }}.tar.gz"
 
       - name: Upload image artifact
         if: env.CAN_PUSH == 'false'
@@ -83,29 +84,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Post or update PR test instructions
-        if: env.CAN_PUSH == 'true'
+      - name: Write preview report
         env:
-          GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          MARKER='<!-- vulcanocraft-preview-image -->'
-          cat > /tmp/preview-comment.md <<'EOF'
-          <!-- vulcanocraft-preview-image -->
-          :ship: Preview image for commit `__SHA__` is on GHCR (tag is pinned to this commit). Test it with:
+          MODE=artifact
+          [ "$CAN_PUSH" = "true" ] && MODE=push
+          jq -n --arg pr "$PR_NUMBER" --arg sha "$SHA" --arg tag "$PREVIEW_TAG" \
+                --arg image "$IMAGE" --arg mode "$MODE" \
+                --arg artifact "preview-image-$PREVIEW_TAG" \
+                --arg run_id "$RUN_ID" --arg run_url "$RUN_URL" \
+                '{pr_number: ($pr | tonumber), sha: $sha, tag: $tag,
+                  image: $image, mode: $mode, artifact_name: $artifact,
+                  run_id: $run_id, run_url: $run_url}' > preview-report.json
 
-          ```bash
-          VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && docker compose up -d
-          ```
-          EOF
-          sed -i "s/__SHA__/${SHA:0:7}/; s/__IMAGE__/$IMAGE/; s/__TAG__/$PREVIEW_TAG/" /tmp/preview-comment.md
-          COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
-            --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" \
-            | head -n1)
-          if [ -n "$COMMENT_ID" ]; then
-            gh api -X PATCH -F body=@/tmp/preview-comment.md \
-              "repos/${{ github.repository }}/issues/comments/$COMMENT_ID" > /dev/null
-          else
-            gh api -X POST -F body=@/tmp/preview-comment.md \
-              "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" > /dev/null
-          fi
+      - name: Upload preview report
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-report
+          path: preview-report.json
+          if-no-files-found: error
+          retention-days: 1

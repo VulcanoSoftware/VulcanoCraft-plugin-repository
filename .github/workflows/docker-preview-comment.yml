@@ -1,0 +1,98 @@
+name: Publish PR Preview Comment
+
+on:
+  workflow_run:
+    workflows: ["Build PR Preview Image"]
+    types: [completed]
+
+concurrency:
+  group: 'preview-comment-${{ github.event.workflow_run.id }}'
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  comment:
+    name: Post preview test instructions
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download preview report
+        run: gh run download "${{ github.event.workflow_run.id }}" \
+          --repo "${{ github.repository }}" \
+          --name preview-report --dir /tmp/preview-report
+
+      - name: Post or update PR comment
+        run: |
+          REPORT=/tmp/preview-report/preview-report.json
+          PR=$(jq -r .pr_number "$REPORT")
+          SHA=$(jq -r .sha "$REPORT")
+          TAG=$(jq -r .tag "$REPORT")
+          IMAGE=$(jq -r .image "$REPORT")
+          MODE=$(jq -r .mode "$REPORT")
+          ARTIFACT=$(jq -r .artifact_name "$REPORT")
+          RUN_URL=$(jq -r .run_url "$REPORT")
+          SHORT_SHA="${SHA:0:7}"
+
+          if [ "$MODE" = "push" ]; then
+            cat > /tmp/preview-comment.md <<'EOF'
+          <!-- vulcanocraft-preview-image -->
+          ## 🐳 Preview build ready — `__IMAGE__:__TAG__`
+
+          Preview image for commit `__SHORT_SHA__` is published on GHCR. The tag is pinned to this commit, so it never changes.
+
+          **Run it** (needs the `docker-compose.yml` from `main` and your `.env` in the same folder):
+
+          ```bash
+          VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && docker compose up -d
+          docker compose exec app python create_admin.py
+          ```
+
+          Then open **http://localhost:8000**.
+          EOF
+          else
+            cat > /tmp/preview-comment.md <<'EOF'
+          <!-- vulcanocraft-preview-image -->
+          ## 🐳 Preview build ready — `__IMAGE__:__TAG__`
+
+          Preview image for commit `__SHORT_SHA__` was built successfully. This pull request comes from a fork, so the image is attached to the [workflow run](__RUN_URL__) as an artifact instead of a GHCR tag.
+
+          **Run it:**
+
+          1. Download artifact `__ARTIFACT__` from the run's *Artifacts* section and unpack it.
+          2. Load the image and start the stack (needs the `docker-compose.yml` from `main` and your `.env` in the same folder):
+
+          ```bash
+          docker load < __ARTIFACT__.tar.gz
+          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
+          docker compose exec app python create_admin.py
+          ```
+
+          Then open **http://localhost:8000**.
+          EOF
+          fi
+
+          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g' /tmp/preview-comment.md
+
+          MARKER='<!-- vulcanocraft-preview-image -->'
+          COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" \
+            --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" \
+            | head -n1)
+          if [ -n "$COMMENT_ID" ]; then
+            gh api -X PATCH -F body=@/tmp/preview-comment.md \
+              "repos/${{ github.repository }}/issues/comments/$COMMENT_ID" > /dev/null
+            echo "Updated existing preview comment on PR #$PR"
+          else
+            gh api -X POST -F body=@/tmp/preview-comment.md \
+              "repos/${{ github.repository }}/issues/$PR/comments" > /dev/null
+            echo "Posted preview comment on PR #$PR"
+          fi
