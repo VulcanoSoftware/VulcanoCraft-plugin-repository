@@ -616,6 +616,25 @@ body {
   min-height: 36px;
 }
 
+/* Category badge (shown on plugin cards in the all-categories view) */
+.category-badge {
+  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+  color: white;
+  padding: 0.5rem 1rem;
+  border-radius: 20px;
+  font-weight: 500;
+  font-size: 0.9rem;
+  animation: fadeIn 0.6s ease-out;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Delete button without border - PERFECT CENTERED */
 .btn-delete {
   background: linear-gradient(135deg, #ff6b6b 0%, #ee5a52 100%);
