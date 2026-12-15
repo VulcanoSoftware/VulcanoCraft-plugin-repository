@@ -100,7 +100,7 @@ jobs:
           MARKER='<!-- vulcanocraft-preview-image -->'
           COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" \
             --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" \
-            | head -n1)
+            | tail -n1)
           if [ -n "$COMMENT_ID" ]; then
             gh api -X PATCH -F body=@/tmp/preview-comment.md \
               "repos/${{ github.repository }}/issues/comments/$COMMENT_ID" > /dev/null
