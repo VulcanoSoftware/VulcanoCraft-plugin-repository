@@ -133,41 +133,49 @@ class ChangesPage {
 
     _updateSummaryBar(count, startDate, endDate, actionCounts = {}) {
         if (this.summaryBar) this.summaryBar.style.setProperty('display', 'flex', 'important');
-        if (this.countBadge) {
-            const changesLabel = count === 1 ? (i18n.t('changes.singular_found') || 'wijziging gevonden') : (i18n.t('changes.plural_found') || 'wijzigingen gevonden');
-            this.countBadge.textContent = `${count} ${changesLabel}`;
-        }
+        this._updateCountBadge(count);
+        this._updateActionCounts(actionCounts);
+        this._updateRangeText(startDate, endDate);
+    }
 
-        if (this.actionCounts) {
-            const labels = {
-                version_update: i18n.t('changes.action_new_version'),
-                added: i18n.t('changes.action_added'),
-                deleted: i18n.t('changes.action_deleted'),
-                update: i18n.t('changes.action_update')
-            };
-            const style = {
-                version_update: 'bg-success',
-                added: 'bg-primary',
-                deleted: 'bg-danger',
-                update: 'bg-info text-dark'
-            };
-            this.actionCounts.innerHTML = Object.entries(actionCounts)
-                .sort((a, b) => b[1] - a[1])
-                .map(([action, num]) => `<span class="badge ${style[action] || 'bg-info text-dark'}">${num}&times; ${labels[action] || action}</span>`)
-                .join('');
-        }
+    _updateCountBadge(count) {
+        if (!this.countBadge) return;
+        const key = count === 1 ? 'changes.singular_found' : 'changes.plural_found';
+        const fallback = count === 1 ? 'wijziging gevonden' : 'wijzigingen gevonden';
+        this.countBadge.textContent = `${count} ${i18n.t(key) || fallback}`;
+    }
 
-        if (this.rangeText) {
-            if (startDate && endDate) {
-                this.rangeText.textContent = i18n.t('changes.period_range', { start: startDate, end: endDate }) || `Periode: ${startDate} t/m ${endDate}`;
-            } else if (startDate) {
-                this.rangeText.textContent = i18n.t('changes.from_date', { start: startDate }) || `Vanaf: ${startDate}`;
-            } else if (endDate) {
-                this.rangeText.textContent = i18n.t('changes.to_date', { end: endDate }) || `Tot: ${endDate}`;
-            } else {
-                this.rangeText.textContent = i18n.t('changes.all_changes_range') || 'Alle bekende wijzigingen';
-            }
-        }
+    _updateActionCounts(actionCounts) {
+        if (!this.actionCounts) return;
+        const labels = {
+            version_update: i18n.t('changes.action_new_version'),
+            added: i18n.t('changes.action_added'),
+            deleted: i18n.t('changes.action_deleted'),
+            update: i18n.t('changes.action_update')
+        };
+        const style = {
+            version_update: 'bg-success',
+            added: 'bg-primary',
+            deleted: 'bg-danger',
+            update: 'bg-info text-dark'
+        };
+        this.actionCounts.innerHTML = Object.entries(actionCounts)
+            .sort((a, b) => b[1] - a[1])
+            .map(([action, num]) => `<span class="badge ${style[action] || 'bg-info text-dark'}">${num}&times; ${labels[action] || action}</span>`)
+            .join('');
+    }
+
+    _updateRangeText(startDate, endDate) {
+        if (!this.rangeText) return;
+        const variants = [
+            [startDate && endDate, 'changes.period_range', { start: startDate, end: endDate }, `Periode: ${startDate} t/m ${endDate}`],
+            [Boolean(startDate), 'changes.from_date', { start: startDate }, `Vanaf: ${startDate}`],
+            [Boolean(endDate), 'changes.to_date', { end: endDate }, `Tot: ${endDate}`]
+        ];
+        const match = variants.find(([cond]) => cond);
+        this.rangeText.textContent = match
+            ? (i18n.t(match[1], match[2]) || match[3])
+            : (i18n.t('changes.all_changes_range') || 'Alle bekende wijzigingen');
     }
 
     _groupChangesByDate(changes) {
