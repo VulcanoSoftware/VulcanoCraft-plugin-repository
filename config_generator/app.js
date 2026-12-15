@@ -187,6 +187,8 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.readAsText(file);
   }
 
+  const REPO_URL = 'https://github.com/VulcanoSoftware/VulcanoCraft-plugin-repository';
+  const COMPOSE_URL = 'https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml';
   const PULL_CMD = 'docker compose pull app cron && docker compose up -d';
   const BUILD_CMD = 'docker compose build app && docker compose up -d';
 
@@ -214,15 +216,52 @@ document.addEventListener('DOMContentLoaded', () => {
           </div>`;
   }
 
+  function getSetupStep() {
+    if (currentImageMode === 'pull') {
+      return `
+        <li class="mb-3">
+          <strong>Prepare a Folder (no clone needed):</strong> Create a new, empty folder. Click <code class="text-success">Download .env</code> above and place the <code>.env</code> file in it, then add the stack definition to the same folder:
+          <div class="mt-2">
+            <button type="button" class="btn btn-sm btn-success btn-compose-download" title="Download docker-compose.yml from GitHub">
+              <i class="fa-solid fa-download me-1"></i>Download docker-compose.yml
+            </button>
+          </div>
+        </li>`;
+    }
+    return `
+        <li class="mb-3">
+          <strong>Clone &amp; Save Configuration:</strong> Clone the repository, then click <code class="text-success">Download .env</code> above and place the <code>.env</code> file in the root of the cloned repository:
+          ${cmdBlock('git clone ' + REPO_URL)}
+        </li>`;
+  }
+
+  async function downloadComposeFile() {
+    try {
+      const res = await fetch(COMPOSE_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      const blob = new Blob([text], { type: 'application/x-yaml' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'docker-compose.yml';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('docker-compose.yml downloaded!');
+    } catch (err) {
+      showToast('Could not download docker-compose.yml. Grab it from the repository page.', false);
+    }
+  }
+
   function getStackStartStep(port, isArm64) {
     const pull = currentImageMode === 'pull';
     const intro = pull
       ? (isArm64
-        ? `The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so downloading it works on ARM64 too. Pull it and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`
-        : `Download the prebuilt multi-architecture image from GHCR (published automatically by GitHub Actions) and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`)
+        ? `The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so downloading it works on ARM64 too. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`
+        : `In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, download the prebuilt multi-architecture image from GHCR (published automatically by GitHub Actions) and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`)
       : (isArm64
-        ? `Build the image locally from the repository source (Docker pulls the correct <code>linux/arm64</code> base images automatically), then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`
-        : `Build the image locally from the repository source, then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`);
+        ? `In the cloned repository (with your <code>.env</code> in its root), build the image locally from source (Docker pulls the correct <code>linux/arm64</code> base images automatically), then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`
+        : `In the cloned repository (with your <code>.env</code> in its root), build the image locally from source, then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`);
 
     return `
         <li class="mb-3">
@@ -236,9 +275,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function getDockerInstructions(port) {
     return `
       <ol class="mb-0 ps-3">
-        <li class="mb-3">
-          <strong>Save Configuration:</strong> Click <code class="text-success">Download .env</code> above and place the <code>.env</code> file in the root directory of your project.
-        </li>
+        ${getSetupStep()}
         ${getStackStartStep(port, false)}
         <li class="mb-3">
           <strong>Create Initial Admin Account:</strong>
@@ -288,6 +325,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <li class="mb-3">
           <strong>Requirements &amp; Architecture:</strong> Requires a 64-bit OS (e.g., Raspberry Pi OS 64-bit or Ubuntu Server 64-bit). The Docker stack pins <code>mongo:4.4.18</code> to guarantee ARMv8 CPU compatibility.
         </li>
+        ${getSetupStep()}
         ${getStackStartStep(port, true)}
         <li>
           <strong>Access Application:</strong> Open browser at <a href="http://localhost:${port}" target="_blank" class="text-info fw-bold text-decoration-none">http://localhost:${port}</a>.
@@ -324,6 +362,10 @@ document.addEventListener('DOMContentLoaded', () => {
           ? 'Switched to downloading the prebuilt image from GHCR'
           : 'Switched to building the image yourself');
       });
+    });
+
+    elements.deploymentInstructions.querySelectorAll('.btn-compose-download').forEach(btn => {
+      btn.addEventListener('click', downloadComposeFile);
     });
   }
 
