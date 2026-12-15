@@ -42,8 +42,8 @@ jobs:
           IMAGE=$(jq -r .image "$REPORT")
           MODE=$(jq -r .mode "$REPORT")
           ARTIFACT=$(jq -r .artifact_name "$REPORT")
-          CONFIG_ARTIFACT=$(jq -r .config_artifact "$REPORT")
           COMPOSE_URL=$(jq -r .compose_url "$REPORT")
+          GENERATOR_URL=$(jq -r .generator_url "$REPORT")
           RUN_URL=$(jq -r .run_url "$REPORT")
           SHORT_SHA="${SHA:0:7}"
 
@@ -60,9 +60,9 @@ jobs:
           curl -sLO __COMPOSE_URL__
           ```
 
-          **`.env`** — skip if you already have one. Otherwise generate it with the config generator of this exact commit: download artifact `__CONFIG_ARTIFACT__` from [the workflow run](__RUN_URL__), unzip it, open `config_generator/index.html` in your browser, fill in the form and click **Download .env** into this folder.
+          **`.env`** — skip if you already have one. Otherwise open the [config generator of this exact commit](__GENERATOR_URL__), fill in the form and click **Download .env** into this folder.
 
-          **Start the stack** (one-liner; pulls the preview image, whose tag is pinned to this commit):
+          **Start the stack** (one-liner; pulls the preview image `__IMAGE__:__TAG__` straight from GHCR):
 
           ```bash
           VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
@@ -83,9 +83,9 @@ jobs:
           curl -sLO __COMPOSE_URL__
           ```
 
-          **`.env`** — skip if you already have one. Otherwise generate it with the config generator of this exact commit: download artifact `__CONFIG_ARTIFACT__` from [the workflow run](__RUN_URL__), unzip it, open `config_generator/index.html` in your browser, fill in the form and click **Download .env** into this folder.
+          **`.env`** — skip if you already have one. Otherwise open the [config generator of this exact commit](__GENERATOR_URL__), fill in the form and click **Download .env** into this folder.
 
-          **Preview image** — download artifact `__ARTIFACT__` from [the workflow run](__RUN_URL__), unpack it into this folder, then load it:
+          **Preview image** — this PR comes from a fork, so the image cannot be pushed to GHCR with the PR's read-only token; download artifact `__ARTIFACT__` from [the workflow run](__RUN_URL__), unpack it into this folder, then load it:
 
           ```bash
           docker load < __ARTIFACT__.tar.gz
@@ -101,7 +101,7 @@ jobs:
           EOF
           fi
 
-          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g; s|__CONFIG_ARTIFACT__|'"$CONFIG_ARTIFACT"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md
+          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g; s|__GENERATOR_URL__|'"$GENERATOR_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md
 
           MARKER='<!-- vulcanocraft-preview-image -->'
           COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" \
