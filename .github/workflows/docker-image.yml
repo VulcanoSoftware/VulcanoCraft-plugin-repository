@@ -38,6 +38,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Compute lowercase image name
+        id: img
+        env:
+          REGISTRY: ${{ env.REGISTRY }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+        run: echo "name=${REGISTRY}/${IMAGE_NAME,,}" >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -52,7 +59,7 @@ jobs:
         id: build
         uses: docker/build-push-action@v6
         env:
-          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          IMAGE: ${{ steps.img.outputs.name }}
         with:
           context: .
           platforms: ${{ matrix.platform }}
@@ -83,6 +90,13 @@ jobs:
       contents: read
       packages: write
     steps:
+      - name: Compute lowercase image name
+        id: img
+        env:
+          REGISTRY: ${{ env.REGISTRY }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+        run: echo "name=${REGISTRY}/${IMAGE_NAME,,}" >> "$GITHUB_OUTPUT"
+
       - name: Download digests
         uses: actions/download-artifact@v4
         with:
@@ -104,7 +118,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ steps.img.outputs.name }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
@@ -116,14 +130,14 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         env:
           METADATA: ${{ steps.meta.outputs.json }}
-          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          IMAGE: ${{ steps.img.outputs.name }}
         run: |
           TAGS=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$METADATA")
           docker buildx imagetools create $TAGS $(printf "$IMAGE@sha256:%s " *)
 
       - name: Inspect published image
         env:
-          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          IMAGE: ${{ steps.img.outputs.name }}
         run: |
           docker buildx imagetools inspect \
             "$IMAGE:${{ steps.meta.outputs.version }}"
