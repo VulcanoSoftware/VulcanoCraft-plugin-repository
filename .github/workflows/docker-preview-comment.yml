@@ -21,15 +21,17 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
     permissions:
       contents: read
-      actions: read
+      actions: write
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download preview report
-        run: gh run download "${{ github.event.workflow_run.id }}" \
-          --repo "${{ github.repository }}" \
-          --name preview-report --dir /tmp/preview-report
+        run: |
+          gh run download "${{ github.event.workflow_run.id }}" \
+            --repo "${{ github.repository }}" \
+            --name preview-report \
+            --dir /tmp/preview-report
 
       - name: Post or update PR comment
         run: |
@@ -40,53 +42,72 @@ jobs:
           IMAGE=$(jq -r .image "$REPORT")
           MODE=$(jq -r .mode "$REPORT")
           ARTIFACT=$(jq -r .artifact_name "$REPORT")
+          COMPOSE_URL=$(jq -r .compose_url "$REPORT")
+          GENERATOR_URL=$(jq -r .generator_url "$REPORT")
+          PAGES_URL=$(jq -r .pages_url "$REPORT")
           RUN_URL=$(jq -r .run_url "$REPORT")
           SHORT_SHA="${SHA:0:7}"
 
           if [ "$MODE" = "push" ]; then
             cat > /tmp/preview-comment.md <<'EOF'
           <!-- vulcanocraft-preview-image -->
-          ## 🐳 Preview build ready — `__IMAGE__:__TAG__`
+          ## 🐳 Preview build ready — `__TAG__` (commit `__SHORT_SHA__`)
 
-          Preview image for commit `__SHORT_SHA__` is published on GHCR. The tag is pinned to this commit, so it never changes.
+          To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (pulled in the last step).
 
-          **Run it** (needs the `docker-compose.yml` from `main` and your `.env` in the same folder):
+          **`docker-compose.yml`** — skip if you already have one (e.g. from a clone or an earlier test). Otherwise grab it from this PR's branch:
 
           ```bash
-          VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && docker compose up -d
-          docker compose exec app python create_admin.py
+          curl -sLO __COMPOSE_URL__
           ```
 
-          Then open **http://localhost:8000**.
+          **`.env`** — skip if you already have one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR; the generator of this exact commit lives [here](__GENERATOR_URL__)).
+
+          **Start the stack** (one-liner; pulls the preview image `__IMAGE__:__TAG__` straight from GHCR):
+
+          ```bash
+          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
+          ```
+
+          Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
           EOF
           else
             cat > /tmp/preview-comment.md <<'EOF'
           <!-- vulcanocraft-preview-image -->
-          ## 🐳 Preview build ready — `__IMAGE__:__TAG__`
+          ## 🐳 Preview build ready — `__TAG__` (commit `__SHORT_SHA__`)
 
-          Preview image for commit `__SHORT_SHA__` was built successfully. This pull request comes from a fork, so the image is attached to the [workflow run](__RUN_URL__) as an artifact instead of a GHCR tag.
+          To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (loaded below).
 
-          **Run it:**
+          **`docker-compose.yml`** — skip if you already have one (e.g. from a clone or an earlier test). Otherwise grab it from this PR's branch:
 
-          1. Download artifact `__ARTIFACT__` from the run's *Artifacts* section and unpack it.
-          2. Load the image and start the stack (needs the `docker-compose.yml` from `main` and your `.env` in the same folder):
+          ```bash
+          curl -sLO __COMPOSE_URL__
+          ```
+
+          **`.env`** — skip if you already have one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR; the generator of this exact commit lives [here](__GENERATOR_URL__)).
+
+          **Preview image** — this PR comes from a fork, so the image cannot be pushed to GHCR with the PR's read-only token; download artifact `__ARTIFACT__` from [the workflow run](__RUN_URL__), unpack it into this folder, then load it:
 
           ```bash
           docker load < __ARTIFACT__.tar.gz
-          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
-          docker compose exec app python create_admin.py
           ```
 
-          Then open **http://localhost:8000**.
+          **Start the stack** (one-liner):
+
+          ```bash
+          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
+          ```
+
+          Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
           EOF
           fi
 
-          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g' /tmp/preview-comment.md
+          sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__RUN_URL__|'"$RUN_URL"'|g; s|__ARTIFACT__|'"$ARTIFACT"'|g; s|__GENERATOR_URL__|'"$GENERATOR_URL"'|g; s|__PAGES_URL__|'"$PAGES_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md
 
           MARKER='<!-- vulcanocraft-preview-image -->'
           COMMENT_ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" \
             --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" \
-            | head -n1)
+            | tail -n1)
           if [ -n "$COMMENT_ID" ]; then
             gh api -X PATCH -F body=@/tmp/preview-comment.md \
               "repos/${{ github.repository }}/issues/comments/$COMMENT_ID" > /dev/null
@@ -96,3 +117,8 @@ jobs:
               "repos/${{ github.repository }}/issues/$PR/comments" > /dev/null
             echo "Posted preview comment on PR #$PR"
           fi
+
+      - name: Refresh the Pages previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-pages.yml --repo "${{ github.repository }}" --ref main

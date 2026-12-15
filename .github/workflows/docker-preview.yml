@@ -84,20 +84,40 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload config generator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: config-generator-${{ env.PREVIEW_TAG }}
+          path: config_generator/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Write preview report
         env:
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           MODE=artifact
           [ "$CAN_PUSH" = "true" ] && MODE=push
+          ENC_REF=$(jq -rn --arg s "$HEAD_REF" '$s | @uri')
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          PAGES_URL="https://$OWNER.github.io/$REPO/previews/$PR_NUMBER/"
           jq -n --arg pr "$PR_NUMBER" --arg sha "$SHA" --arg tag "$PREVIEW_TAG" \
                 --arg image "$IMAGE" --arg mode "$MODE" \
                 --arg artifact "preview-image-$PREVIEW_TAG" \
+                --arg config_artifact "config-generator-$PREVIEW_TAG" \
+                --arg compose_url "https://raw.githubusercontent.com/$HEAD_REPO/$ENC_REF/docker-compose.yml" \
+                --arg generator_url "https://raw.githack.com/$HEAD_REPO/$SHA/config_generator/index.html" \
+                --arg pages_url "$PAGES_URL" \
                 --arg run_id "$RUN_ID" --arg run_url "$RUN_URL" \
                 '{pr_number: ($pr | tonumber), sha: $sha, tag: $tag,
                   image: $image, mode: $mode, artifact_name: $artifact,
+                  config_artifact: $config_artifact, compose_url: $compose_url,
+                  generator_url: $generator_url, pages_url: $pages_url,
                   run_id: $run_id, run_url: $run_url}' > preview-report.json
 
       - name: Upload preview report
