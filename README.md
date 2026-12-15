@@ -198,11 +198,7 @@ Every commit on a pull request also builds a preview image (`linux/amd64`), publ
 VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-154-f7209a6 docker compose pull app cron && docker compose up -d
 ```
 
-For pull requests from forks, the image is attached to the workflow run as a downloadable artifact instead of a GHCR push. Download it from the run's *Artifacts* section, load it, and start the stack as above with the loaded tag:
-
-```bash
-docker load < vulcanocraft-preview-pr-154-f7209a6.tar.gz
-```
+This works for pull requests from forks too: the comment workflow runs in the base repository, loads the artifact built by the fork's preview build, and pushes it to GHCR under the same `pr-<PR number>-<commit>` tag. The preview comment on the pull request always contains the exact tag and ready-to-run start commands for both bash and PowerShell.
 
 3. Create an admin account inside the container (one-time):
 
