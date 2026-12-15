@@ -1,8 +1,9 @@
 services:
   app:
     build: .
-    # Published by GitHub Actions (linux/amd64 + linux/arm64). Run `docker compose pull app`
-    # to use the prebuilt image, or `docker compose build app` to build it locally.
+    # Published by GitHub Actions (linux/amd64 + linux/arm64). Run
+    # `docker compose pull app` to use the prebuilt image, or
+    # `docker compose build app` to build it locally.
     image: ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest
     restart: unless-stopped
     ports:
