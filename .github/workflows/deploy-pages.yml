@@ -38,15 +38,22 @@ jobs:
           mkdir -p site previews
           cp -r config_generator/. site/
           gh api --paginate "repos/${{ github.repository }}/pulls?state=open&per_page=100" \
-            --jq '.[] | [.number, .head.repo.full_name, .head.ref] | @tsv' > /tmp/prs.tsv
-          while IFS=$'\t' read -r pr head_repo head_ref; do
+            --jq '.[] | [.number, .head.repo.full_name, .head.ref, .head.sha] | @tsv' > /tmp/prs.tsv
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          while IFS=$'\t' read -r pr head_repo head_ref head_sha; do
             echo "Fetching config generator from PR #$pr ($head_repo@$head_ref)"
             rm -rf "previews/$pr" && mkdir -p "previews/$pr"
             if gh api "repos/$head_repo/tarball/$head_ref" \
                 | tar -xz -C "previews/$pr" --strip-components=2 \
                     --wildcards '*/config_generator/*' 2>/dev/null \
                 && [ -e "previews/$pr/index.html" ]; then
-              echo "  -> previews/$pr"
+              ENC_REF=$(jq -rn --arg s "$head_ref" '$s | @uri')
+              jq -n --arg pr "$pr" --arg image "$IMAGE" \
+                    --arg tag "pr-$pr-${head_sha:0:7}" \
+                    --arg composeUrl "https://raw.githubusercontent.com/$head_repo/$ENC_REF/docker-compose.yml" \
+                    '{pr: ($pr | tonumber), image: $image, tag: $tag, composeUrl: $composeUrl}' \
+                > "previews/$pr/preview-context.json"
+              echo "  -> previews/$pr (image $IMAGE:pr-$pr-${head_sha:0:7})"
             else
               echo "  -> no config_generator, skipping"
               rm -rf "previews/$pr"

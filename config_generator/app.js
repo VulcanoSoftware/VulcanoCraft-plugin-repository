@@ -188,9 +188,35 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const REPO_URL = 'https://github.com/VulcanoSoftware/VulcanoCraft-plugin-repository';
-  const COMPOSE_URL = 'https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml';
+  let COMPOSE_URL = 'https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml';
   const PULL_CMD = 'docker compose pull app cron && docker compose up -d';
   const BUILD_CMD = 'docker compose build app && docker compose up -d';
+
+  // Preview deployments (Pages: previews/<pr>/) carry a preview-context.json
+  // next to this page describing the PR's own image and compose file.
+  let previewContext = null;
+
+  async function loadPreviewContext() {
+    try {
+      const res = await fetch('preview-context.json', { cache: 'no-store' });
+      if (!res.ok) return;
+      const ctx = await res.json();
+      if (ctx && ctx.pr && ctx.image && ctx.tag && ctx.composeUrl) {
+        previewContext = ctx;
+        COMPOSE_URL = ctx.composeUrl;
+      }
+    } catch (err) {
+      // Not a preview deployment: keep the main-branch defaults
+    }
+  }
+
+  function getPullCmd() {
+    if (previewContext) {
+      const img = `${previewContext.image}:${previewContext.tag}`;
+      return `VULANOCRAFT_IMAGE=${img} docker compose pull app cron && VULANOCRAFT_IMAGE=${img} docker compose up -d`;
+    }
+    return PULL_CMD;
+  }
 
   function getImageModeToggle() {
     const pullActive = currentImageMode === 'pull';
@@ -255,22 +281,28 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function getStackStartStep(port, isArm64) {
     const pull = currentImageMode === 'pull';
-    const intro = pull
-      ? (isArm64
-        ? `The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so downloading it works on ARM64 too. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`
-        : `In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, download the prebuilt multi-architecture image from GHCR (published automatically by GitHub Actions) and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`)
-      : (isArm64
-        ? `In the cloned repository (with your <code>.env</code> in its root), build the image locally from source (Docker pulls the correct <code>linux/arm64</code> base images automatically), then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`
-        : `In the cloned repository (with your <code>.env</code> in its root), build the image locally from source, then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`);
+    let intro;
+    if (pull && previewContext) {
+      intro = `This is the preview generator for <strong>PR #${previewContext.pr}</strong>: the command below pulls this PR's own preview image <code>${previewContext.image}:${previewContext.tag}</code> (its latest commit). In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
+    } else if (pull && isArm64) {
+      intro = `The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so downloading it works on ARM64 too. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
+    } else if (pull) {
+      intro = `In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, download the prebuilt multi-architecture image from GHCR (published automatically by GitHub Actions) and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
+    } else if (isArm64) {
+      intro = `In the cloned repository (with your <code>.env</code> in its root), build the image locally from source (Docker pulls the correct <code>linux/arm64</code> base images automatically), then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
+    } else {
+      intro = `In the cloned repository (with your <code>.env</code> in its root), build the image locally from source, then launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
+    }
 
     return `
         <li class="mb-3">
           <strong>Start Stack:</strong>
           ${getImageModeToggle()}
           <p class="fs-7 text-secondary mt-2 mb-1">${intro}</p>
-          ${cmdBlock(pull ? PULL_CMD : BUILD_CMD)}
+          ${cmdBlock(pull ? getPullCmd() : BUILD_CMD)}
         </li>`;
   }
+
 
   function getDockerInstructions(port) {
     return `
@@ -579,6 +611,6 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast('.env file downloaded!');
   });
 
-  // Initial render
-  renderEnv();
+  // Initial render (after any preview context is loaded)
+  loadPreviewContext().then(renderEnv);
 });
