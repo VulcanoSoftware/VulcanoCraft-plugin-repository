@@ -22,11 +22,16 @@ jobs:
       packages: write
       issues: write
     env:
-      PREVIEW_TAG: pr-${{ github.event.pull_request.number }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
       IMAGE: ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Compute preview tag for this commit
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: echo "PREVIEW_TAG=pr-$PR_NUMBER-${SHA:0:7}" >> "$GITHUB_ENV"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -87,7 +92,7 @@ jobs:
           MARKER='<!-- vulcanocraft-preview-image -->'
           cat > /tmp/preview-comment.md <<'EOF'
           <!-- vulcanocraft-preview-image -->
-          :ship: Preview image for this PR (commit `__SHA__`) is on GHCR. Test it with:
+          :ship: Preview image for commit `__SHA__` is on GHCR (tag is pinned to this commit). Test it with:
 
           ```bash
           VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && docker compose up -d

@@ -192,16 +192,16 @@ The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-reposi
 
 #### Testing a pull request preview image
 
-Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR as `pr-<PR number>`. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
+Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
 
 ```bash
-VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-154 docker compose pull app cron && docker compose up -d
+VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-154-f7209a6 docker compose pull app cron && docker compose up -d
 ```
 
 For pull requests from forks, the image is attached to the workflow run as a downloadable artifact instead of a GHCR push. Download it from the run's *Artifacts* section, load it, and start the stack as above with the loaded tag:
 
 ```bash
-docker load < vulcanocraft-preview-pr-154.tar.gz
+docker load < vulcanocraft-preview-pr-154-f7209a6.tar.gz
 ```
 
 3. Create an admin account inside the container (one-time):
