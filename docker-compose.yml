@@ -53,13 +53,16 @@ services:
         max-file: "3"
 
   cron:
-    image: ${VULCANOCRAFT_IMAGE:-ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest}
-    command: ["python", "cron.py"]
+    image: ${VULANOCRAFT_IMAGE:-ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest}
+    # Draai de code uit de hostmap als die bestaat (de in-app update
+    # synchroniseert naar ./), zodat cron niet op een verouderde
+    # image-versie blijft draaien. In de no-clone-flow bestaat er geen
+    # lokale code; val dan terug op de code uit de image in plaats van
+    # te crashen op een lege /app.
+    command: ["sh", "-c", "if [ -f /host/cron.py ]; then cd /host && exec python cron.py; else exec python cron.py; fi"]
     restart: unless-stopped
     volumes:
-      # Gebruik dezelfde code als de app (de in-app update synchroniseert naar ./),
-      # zodat cron niet op een verouderde image-versie blijft draaien.
-      - ./:/app:ro
+      - ./:/host:ro
     environment:
       - FLASK_ENV=production
       - MONGO_URI=${MONGO_URI}

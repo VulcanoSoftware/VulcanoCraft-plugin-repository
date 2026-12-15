@@ -46,13 +46,13 @@ class UI {
         });
     }
 
-    renderPlugins(plugins, authStatus, currentUser) {
+    renderPlugins(plugins, authStatus, currentUser, activeCategory = '') {
         if (plugins.length === 0) {
             this.showEmptyMessage(i18n.t('common.no_plugins'));
             return;
         }
 
-        const pluginsHtml = plugins.map(plugin => this._createPluginCard(plugin, authStatus, currentUser)).join('');
+        const pluginsHtml = plugins.map(plugin => this._createPluginCard(plugin, authStatus, currentUser, activeCategory)).join('');
         this.pluginsContainer.innerHTML = pluginsHtml;
     }
 
@@ -153,7 +153,17 @@ class UI {
                </button>`;
     }
 
-    _createPluginCard(plugin, authStatus, currentUser) {
+    _renderCategoryBadge(plugin, activeCategory) {
+        if (activeCategory || !plugin._categoryContext) return '';
+        const name = plugin._categoryContext;
+        const icon = (this.categoryIcons && this.categoryIcons.get(name)) || 'images/server-icon.png';
+        return `<span class="category-badge" title="${i18n.t('counter.category')}: ${name}">
+                    <img src="${icon}" alt="" class="category-badge-icon" onerror="this.style.display='none'">
+                    <span class="category-badge-text">${name}</span>
+                </span>`;
+    }
+
+    _createPluginCard(plugin, authStatus, currentUser, activeCategory = '') {
         const { logged_in, role } = authStatus;
         const formattedVersions = this._formatVersions(plugin.versions || '');
         const formattedLoaders = this._formatLoaders(plugin.loaders);
@@ -166,6 +176,7 @@ class UI {
         const iconHtml = this._renderPluginIcon(plugin.icon, titleText);
         const { pinnedBadgeHtml, updateWarningBadgeHtml } = this._renderPinAndUpdateBadges(plugin);
         const pinBtnHtml = this._renderPinButton(canPin, plugin.url, plugin.pinned_version, plugin._categoryContext);
+        const categoryBadgeHtml = this._renderCategoryBadge(plugin, activeCategory);
 
         return `
             <div class="col-12 mb-4 plugin-card" style="animation: fadeIn 0.6s ease-out both;">
@@ -179,6 +190,7 @@ class UI {
                         </div>
                         <div class="d-flex align-items-center flex-wrap gap-1">
                             <span class="domain-badge">${domain}</span>
+                            ${categoryBadgeHtml}
                             ${pinnedBadgeHtml}
                             ${updateWarningBadgeHtml}
                             ${pinBtnHtml}
@@ -372,6 +384,11 @@ class UI {
         const sortedCategories = Array.from(categoryMap.values()).sort((a, b) =>
             (a.name || '').localeCompare(b.name || '')
         );
+
+        this.categoryIcons = new Map();
+        categoryMap.forEach((cat, name) => {
+            this.categoryIcons.set(name, (cat.show_image && cat.image_url) ? cat.image_url : 'images/server-icon.png');
+        });
 
         const allText = i18n.t('sidebar.all');
         const pluginsWord = i18n.t('common.plugins');
