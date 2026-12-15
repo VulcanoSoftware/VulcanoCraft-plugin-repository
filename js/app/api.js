@@ -96,16 +96,16 @@ class API {
         });
     }
 
-    pinVersion(url, pinnedVersion) {
+    pinVersion(url, pinnedVersion, category = '') {
         return this._fetch('/api/plugin/pin_version', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url, pinned_version: pinnedVersion }),
+            body: JSON.stringify({ url, pinned_version: pinnedVersion, category }),
         });
     }
 
-    pinPluginVersion(url, pinnedVersion) {
-        return this.pinVersion(url, pinnedVersion);
+    pinPluginVersion(url, pinnedVersion, category = '') {
+        return this.pinVersion(url, pinnedVersion, category);
     }
 
     fetchPinModalVersions(url) {

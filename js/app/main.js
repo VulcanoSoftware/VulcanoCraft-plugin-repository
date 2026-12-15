@@ -559,9 +559,12 @@ class App {
 
     async _handlePinBtnClick(pinButton) {
         const url = pinButton.dataset.url;
-        const plugin = this.lastLoadedPlugins ? this.lastLoadedPlugins.find(p => p.url === url) : { url };
+        const category = pinButton.dataset.category || '';
+        const plugin = this.lastLoadedPlugins
+            ? this.lastLoadedPlugins.find(p => p.url === url && (p._categoryContext || '') === category)
+            : { url };
         if (plugin) {
-            const result = await showPinVersionModal(plugin);
+            const result = await showPinVersionModal(plugin, category);
             if (result) {
                 const msg = result.action === 'save' ? i18n.t('success.version_pinned') : i18n.t('success.version_unpinned');
                 UI.showSuccessMessage(msg);
