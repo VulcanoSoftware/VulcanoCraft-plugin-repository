@@ -48,38 +48,50 @@ jobs:
           if [ "$MODE" = "push" ]; then
             cat > /tmp/preview-comment.md <<'EOF'
           <!-- vulcanocraft-preview-image -->
-          ## 🐳 Preview build ready — `__IMAGE__:__TAG__`
+          ## 🐳 Preview build ready — `__TAG__` (commit `__SHORT_SHA__`)
 
-          Preview image for commit `__SHORT_SHA__` is published on GHCR. The tag is pinned to this commit, so it never changes.
-
-          **Run it** (needs the `docker-compose.yml` from `main` and your `.env` in the same folder):
+          **1. Get the two files** in a fresh folder:
 
           ```bash
-          VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && docker compose up -d
-          docker compose exec app python create_admin.py
+          mkdir vulcanocraft-preview && cd vulcanocraft-preview
+          curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml
+          curl -sL -o .env https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/.env.example
           ```
 
-          Then open **http://localhost:8000**.
+          **2. Run the preview stack** (one-liner; the tag is pinned to this commit):
+
+          ```bash
+          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
+          ```
+
+          Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
           EOF
           else
             cat > /tmp/preview-comment.md <<'EOF'
           <!-- vulcanocraft-preview-image -->
-          ## 🐳 Preview build ready — `__IMAGE__:__TAG__`
+          ## 🐳 Preview build ready — `__TAG__` (commit `__SHORT_SHA__`)
 
-          Preview image for commit `__SHORT_SHA__` was built successfully. This pull request comes from a fork, so the image is attached to the [workflow run](__RUN_URL__) as an artifact instead of a GHCR tag.
+          **1. Get the two files** in a fresh folder:
 
-          **Run it:**
+          ```bash
+          mkdir vulcanocraft-preview && cd vulcanocraft-preview
+          curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml
+          curl -sL -o .env https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/.env.example
+          ```
 
-          1. Download artifact `__ARTIFACT__` from the run's *Artifacts* section and unpack it.
-          2. Load the image and start the stack (needs the `docker-compose.yml` from `main` and your `.env` in the same folder):
+          **2. Load the preview image** — download artifact [`__ARTIFACT__`](__RUN_URL__) from the run's *Artifacts* section, unpack it into this folder, then:
 
           ```bash
           docker load < __ARTIFACT__.tar.gz
-          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
-          docker compose exec app python create_admin.py
           ```
 
-          Then open **http://localhost:8000**.
+          **3. Run the preview stack** (one-liner):
+
+          ```bash
+          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
+          ```
+
+          Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
           EOF
           fi
 
