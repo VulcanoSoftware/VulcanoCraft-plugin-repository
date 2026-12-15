@@ -1,7 +1,7 @@
 name: Publish PR Preview Comment
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] — no PR code runs here; only an artifact report is read
     workflows: ["Build PR Preview Image"]
     types: [completed]
 
