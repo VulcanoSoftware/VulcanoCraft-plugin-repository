@@ -1,20 +1,26 @@
 // Alleen een veilige subset van HTML toestaan in vertalingen (<strong>, <code>, <em>, <br>).
+// Bouwt direct DOM-nodes op; er wordt nergens innerHTML gebruikt.
 function sanitizeI18nHtml(html) {
     const allowedTags = new Set(["STRONG", "CODE", "EM", "BR", "B", "I"]);
     const doc = new DOMParser().parseFromString(String(html), "text/html");
-    const clean = (node) => {
-        [...node.children].forEach((child) => {
-            if (!allowedTags.has(child.tagName)) {
-                child.replaceWith(...child.childNodes);
-                clean(node);
+    const build = (node, target) => {
+        [...node.childNodes].forEach((child) => {
+            if (child.nodeType === Node.TEXT_NODE) {
+                target.appendChild(document.createTextNode(child.nodeValue));
                 return;
             }
-            [...child.attributes].forEach((attr) => child.removeAttribute(attr.name));
-            clean(child);
+            if (child.nodeType !== Node.ELEMENT_NODE || !allowedTags.has(child.tagName)) {
+                build(child, target);
+                return;
+            }
+            const cleanChild = document.createElement(child.tagName);
+            build(child, cleanChild);
+            target.appendChild(cleanChild);
         });
     };
-    clean(doc.body);
-    return doc.body.innerHTML;
+    const fragment = document.createDocumentFragment();
+    build(doc.body, fragment);
+    return fragment;
 }
 
 class I18n {
@@ -120,7 +126,7 @@ class I18n {
 
         document.querySelectorAll('[data-i18n-html]').forEach(el => {
             const key = el.getAttribute('data-i18n-html');
-            el.innerHTML = sanitizeI18nHtml(this.t(key));
+            el.replaceChildren(sanitizeI18nHtml(this.t(key)));
         });
 
         document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
