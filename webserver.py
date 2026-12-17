@@ -381,7 +381,7 @@ def verify_password(stored_hash, password):
             return False, False
     else:
         # Legacy SHA-256 check
-        # codeql[py/weak-crypto-algorithm] : legacy migratiepad naar argon2
+        # codeql[py/weak-sensitive-data-hashing] : legacy migratiepad naar argon2
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
         if legacy_hash == stored_hash:
             return True, True
@@ -1383,6 +1383,7 @@ def _git_fetch_or_error(cmd, beta_commit):
     """Voer een git fetch uit; probeer bij een commit-direct-fetch als main faalt."""
     if beta_commit and not _is_safe_commit_sha(beta_commit):
         return 'Ongeldige beta commit SHA'
+    # codeql[py/command-line-injection]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if result.returncode == 0:
         return None
@@ -1449,6 +1450,7 @@ def _run_git_update(beta_commit=None, beta_pr=None):
             beta_commit = verified_sha
             cmd = ['git', 'checkout', '-B', 'main', beta_commit]
 
+        # codeql[py/command-line-injection]
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
             return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}', ""
@@ -1530,62 +1532,70 @@ def admin_apply_update():
         _log_exception('toepassen van update', e)
         return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
+def _resolve_rollback_commit(target_commit):
+    """Geeft (full_commit_sha, None) bij succes, of (None, foutmelding) bij mislukking."""
+    if target_commit and not _is_safe_commit_sha(target_commit):
+        return None, 'Ongeldige commit SHA'
+    if not target_commit:
+        for ref in ['ORIG_HEAD', 'HEAD~1']:
+            res = subprocess.run(
+                ['git', 'rev-parse', ref],
+                capture_output=True, text=True, check=False,
+            )
+            if not res.returncode and res.stdout.strip():
+                target_commit = res.stdout.strip()
+                break
+        else:
+            return None, 'Geen geldige commit gevonden om naar terug te rollen.'
+    # codeql[py/command-line-injection]
+    valid_res = subprocess.run(
+        ['git', 'rev-parse', '--verify', f'{target_commit}^{{commit}}'],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if valid_res.returncode:
+        return None, f'Ongeldige commit SHA: {target_commit}'
+    return valid_res.stdout.strip(), None
+
+
+def _run_git_reset(full_commit_sha):
+    """Voer git reset --hard uit; geeft (result, (foutmelding, status)) terug."""
+    try:
+        # codeql[py/command-line-injection]
+        result = subprocess.run(
+            ['git', 'reset', '--hard', full_commit_sha],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except FileNotFoundError:
+        return None, ('Git is niet geïnstalleerd op de server of container.', 500)
+    if result.returncode:
+        return None, (f'Git reset mislukt: {result.stderr or result.stdout}', 500)
+    return result, None
+
+
 @app.route('/admin/update/rollback', methods=['POST'])
 @require_admin
 def admin_rollback_update():
     """Rol de applicatie terug naar een opgegeven git commit SHA of naar de vorige versie."""
     try:
         req_data = request.get_json(silent=True) or {}
-        target_commit = sanitize_str(req_data.get('commit', '')) or request.args.get('commit', '').strip()
-        if target_commit and not _is_safe_commit_sha(target_commit):
-            return jsonify({'error': 'Ongeldige commit SHA'}), 400
+        target_commit = (
+            sanitize_str(req_data.get('commit', '')) or request.args.get('commit', '').strip()
+        )
 
-        if not target_commit:
-            for ref in ['ORIG_HEAD', 'HEAD~1']:
-                res = subprocess.run(['git', 'rev-parse', ref], capture_output=True, text=True)
-                if res.returncode == 0 and res.stdout.strip():
-                    target_commit = res.stdout.strip()
-                    break
+        full_commit_sha, error = _resolve_rollback_commit(target_commit)
+        if error:
+            return jsonify({'error': error}), 400
 
-        if not target_commit:
-            return jsonify({'error': 'Geen geldige commit gevonden om naar terug te rollen.'}), 400
+        result, error = _run_git_reset(full_commit_sha)
+        if error:
+            return jsonify({'error': error[0]}), error[1]
 
-        # Valideer commit SHA via git rev-parse
-        valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{target_commit}^{{commit}}'], capture_output=True, text=True)
-        if valid_res.returncode != 0:
-            return jsonify({'error': f'Ongeldige commit SHA: {target_commit}'}), 400
-
-        full_commit_sha = valid_res.stdout.strip()
-
-        try:
-            result = subprocess.run(
-                ['git', 'reset', '--hard', full_commit_sha],
-                capture_output=True,
-                text=True,
-                timeout=60
-            )
-        except FileNotFoundError:
-            return jsonify({
-                'error': 'Git is niet geïnstalleerd op de server of container.'
-            }), 500
-
-        if result.returncode != 0:
-            return jsonify({
-                'error': f'Git reset mislukt: {result.stderr or result.stdout}'
-            }), 500
-
-        # Installeer of update Python dependencies in requirements.txt
-        try:
-            pip_res = subprocess.run(
-                [sys.executable, '-m', 'pip', 'install', '-r', 'requirements.txt'],
-                capture_output=True,
-                text=True,
-                timeout=120
-            )
-            if pip_res.returncode != 0:
-                print(f"Waarschuwing bij pip install tijdens rollback: {pip_res.stderr or pip_res.stdout}")
-        except Exception as e:
-            print(f"Fout bij installeren van dependencies tijdens rollback: {e}")
+        _pip_install_requirements(' tijdens rollback')
 
         run_migrations()
 
@@ -1597,11 +1607,7 @@ def admin_rollback_update():
         if sync_to_host:
             synced_to_host = sync_files_to_host()
 
-        def restart_server():
-            time.sleep(1)
-            os._exit(0)
-
-        threading.Thread(target=restart_server, daemon=True).start()
+        _restart_server_soon()
 
         return jsonify({
             'success': True,

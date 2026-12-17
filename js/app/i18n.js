@@ -1,31 +1,40 @@
-// Alleen een veilige subset van HTML toestaan in vertalingen (<strong>, <code>, <em>, <br>).
-// Bouwt direct DOM-nodes op; er wordt nergens innerHTML gebruikt.
+// Alleen een veilige subset van HTML toestaan in vertalingen (<strong>, <code>, <em>, <br>, <b>, <i>).
+// Werkt met een eenvoudige tokenizer: er wordt nergens HTML geparseerd en nergens innerHTML gebruikt.
+const I18N_ALLOWED_TAGS = new Set(["STRONG", "CODE", "EM", "BR", "B", "I"]);
+const I18N_TAG_RE = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)>$/;
+const I18N_LANGUAGE_CODES = new Set(["nl", "en", "de", "fr", "el", "es", "it", "pt", "pl", "tr"]);
+
 function sanitizeI18nHtml(html) {
-    const allowedTags = new Set(["STRONG", "CODE", "EM", "BR", "B", "I"]);
-    const doc = new DOMParser().parseFromString(String(html), "text/html");
-    const build = (node, target) => {
-        [...node.childNodes].forEach((child) => {
-            if (child.nodeType === Node.TEXT_NODE) {
-                target.appendChild(document.createTextNode(child.nodeValue));
-                return;
-            }
-            if (child.nodeType !== Node.ELEMENT_NODE || !allowedTags.has(child.tagName)) {
-                build(child, target);
-                return;
-            }
-            const cleanChild = document.createElement(child.tagName);
-            build(child, cleanChild);
-            target.appendChild(cleanChild);
-        });
-    };
     const fragment = document.createDocumentFragment();
-    build(doc.body, fragment);
+    const stack = [fragment];
+    String(html).split(/(<\/?[a-zA-Z][a-zA-Z0-9]*>)/).forEach((token) => {
+        if (!token) return;
+        const tagMatch = I18N_TAG_RE.exec(token);
+        const current = stack[stack.length - 1];
+        if (!tagMatch || !I18N_ALLOWED_TAGS.has(tagMatch[2].toUpperCase())) {
+            current.appendChild(document.createTextNode(token));
+            return;
+        }
+        if (tagMatch[1]) {
+            if (stack.length > 1) stack.pop();
+            return;
+        }
+        if (tagMatch[2].toUpperCase() === "BR") {
+            current.appendChild(document.createElement("br"));
+            return;
+        }
+        const element = document.createElement(tagMatch[2].toUpperCase());
+        current.appendChild(element);
+        stack.push(element);
+    });
     return fragment;
 }
 
 class I18n {
     constructor() {
-        this.currentLang = localStorage.getItem('user_language') || 'nl';
+        this.currentLang = I18N_LANGUAGE_CODES.has(localStorage.getItem('user_language'))
+            ? localStorage.getItem('user_language')
+            : 'nl';
         this.translations = {};
         this._fetchPromise = null;
         this.initPromise = this.init();
@@ -58,7 +67,7 @@ class I18n {
 
     async setLanguage(lang, saveToAccount = false) {
         await this.init();
-        if (!this.translations[lang] || Object.keys(this.translations[lang]).length === 0) {
+        if (!I18N_LANGUAGE_CODES.has(lang) || !this.translations[lang] || Object.keys(this.translations[lang]).length === 0) {
             lang = 'nl';
         }
         this.currentLang = lang;
