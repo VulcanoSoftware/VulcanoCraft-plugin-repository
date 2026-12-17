@@ -1394,12 +1394,18 @@ def _git_fetch_or_error(cmd, beta_commit):
     return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
 
 
-def _run_git_update(beta_commit=None, beta_pr=None):
-    """Voer de git stappen uit voor een update of beta-install; geeft (foutmelding, output) terug."""
-    if beta_commit and not _is_safe_commit_sha(beta_commit):
-        return 'Ongeldige beta commit SHA', ""
-    if beta_pr is not None and not (isinstance(beta_pr, int) and 0 < beta_pr < 10**9):
-        beta_pr = None
+def _verified_beta_commit(beta_commit):
+    """Verifieer een beta commit SHA via git rev-parse; geeft None bij een ongeldige SHA."""
+    if not _is_safe_commit_sha(beta_commit):
+        return None
+    valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'], capture_output=True, text=True)
+    if valid_res.returncode != 0:
+        return None
+    return valid_res.stdout.strip()
+
+
+def _build_git_cmds(beta_commit, beta_pr):
+    """Bouw de git-commandoreeks voor een update of beta-install."""
     git_cmds = [
         ['git', 'stash'],
         ['git', 'fetch', 'origin', 'main'],
@@ -1417,6 +1423,16 @@ def _run_git_update(beta_commit=None, beta_pr=None):
             ['git', 'checkout', '-B', 'main', 'origin/main'],
             ['git', 'reset', '--hard', 'origin/main']
         ])
+    return git_cmds
+
+
+def _run_git_update(beta_commit=None, beta_pr=None):
+    """Voer de git stappen uit voor een update of beta-install; geeft (foutmelding, output) terug."""
+    if beta_commit and not _is_safe_commit_sha(beta_commit):
+        return 'Ongeldige beta commit SHA', ""
+    if beta_pr is not None and not (isinstance(beta_pr, int) and 0 < beta_pr < 10**9):
+        beta_pr = None
+    git_cmds = _build_git_cmds(beta_commit, beta_pr)
 
     last_output = ""
     for cmd in git_cmds:
@@ -1427,12 +1443,10 @@ def _run_git_update(beta_commit=None, beta_pr=None):
             continue
 
         if beta_commit and cmd[1] == 'checkout':
-            if not _is_safe_commit_sha(beta_commit):
+            verified_sha = _verified_beta_commit(beta_commit)
+            if verified_sha is None:
                 return f'Ongeldige beta commit SHA: {beta_commit}', ""
-            valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'], capture_output=True, text=True)
-            if valid_res.returncode != 0:
-                return f'Ongeldige beta commit SHA: {beta_commit}', ""
-            beta_commit = valid_res.stdout.strip()
+            beta_commit = verified_sha
             cmd = ['git', 'checkout', '-B', 'main', beta_commit]
 
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
