@@ -380,7 +380,7 @@ def verify_password(stored_hash, password):
             return False, False
     else:
         # Legacy SHA-256 check
-        # codeql[py/weak-crypto-algorithm] : legacy migratie-pad; bestaande gebruikers worden naar argon2 gerehasht
+        # codeql[py/weak-crypto-algorithm] : legacy migratiepad naar argon2
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
         if legacy_hash == stored_hash:
             return True, True
