@@ -349,5 +349,11 @@
   "changes.versions_removed": "removed",
   "changes.versions_unchanged": "Supported versions unchanged",
   "changes.versions_before": "Before",
-  "changes.versions_after": "After"
+  "changes.versions_after": "After",
+  "changes.click_for_details": "Click for detailed view",
+  "changes.plugin_website": "Plugin website",
+  "changes.no_previous_state": "No earlier state recorded",
+  "changes.no_new_state": "No longer present",
+  "changes.plugin_added": "Plugin added",
+  "changes.plugin_deleted": "Plugin removed"
 }
