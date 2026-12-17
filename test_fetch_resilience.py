@@ -5,6 +5,7 @@ Dekt twee dingen:
 2. cron.py: een mislukte fetch mag bestaande (gevulde) plugin-data nooit meer wissen.
 """
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
 
 import mongomock
 import pytest
@@ -209,10 +210,13 @@ def test_no_update_notification_when_previous_version_was_unknown(db):
 # ---------------------------------------------------------------------------
 
 def test_http_get_logs_final_failure_to_stderr(capsys):
-    with patch("requests.get", side_effect=requests.exceptions.ConnectionError("dns kapot")):
+    error = requests.exceptions.ConnectionError("dns kapot")
+    with patch("requests.get", side_effect=error) as mock_get:
         with pytest.raises(requests.exceptions.ConnectionError):
             http_get("https://api.modrinth.com/v2/project/x")
-    err = capsys.readouterr().err
+    requested_url = mock_get.call_args[0][0]
+    assert urlparse(requested_url).hostname == "api.modrinth.com"
+    assert "ConnectionError" in capsys.readouterr().err
     assert "api.modrinth.com" in err and "ConnectionError" in err
 
 

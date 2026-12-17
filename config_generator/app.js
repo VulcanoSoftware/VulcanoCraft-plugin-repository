@@ -1,5 +1,14 @@
 // VulcanoCraft Production Configuration Generator Logic
 
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, '&#39;');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const elements = {
     mongoHost: document.getElementById('mongoHost'),
@@ -365,7 +374,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderDeploymentInstructions() {
-    const port = elements.appPort.value.trim() || (currentDeployMethod === 'local' ? '5000' : '8000');
+    const rawPort = elements.appPort.value.trim();
+    const port = /^\d{1,5}$/.test(rawPort) ? rawPort : (currentDeployMethod === 'local' ? '5000' : '8000');
     const instructionMap = {
       docker: getDockerInstructions(port),
       local: getLocalInstructions(port),

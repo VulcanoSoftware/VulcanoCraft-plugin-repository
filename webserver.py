@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, request, send_file, session
+"""Flask-webserver voor de VulcanoCraft plugin-repository."""
 import os
 import math
 import json
@@ -11,6 +11,9 @@ import threading
 import time
 import shutil
 import re
+from urllib.parse import urlparse
+
+from flask import Flask, jsonify, request, send_file, send_from_directory, session
 import requests
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHashError
@@ -27,6 +30,18 @@ limiter = Limiter(
     default_limits=[],
     storage_uri="memory://"
 )
+
+_COMMIT_SHA_RE = re.compile(r'^[0-9a-fA-F]{6,64}$')
+
+
+def _is_safe_commit_sha(value):
+    """Laat alleen echte hexadecimale commit SHA's door naar git-commando's."""
+    return bool(value) and bool(_COMMIT_SHA_RE.fullmatch(value))
+
+
+def _log_exception(context, exc):
+    """Log de volledige fout server-side; stuur nooit foutdetails mee naar de client."""
+    print(f"[webserver] {context}: {exc}", file=sys.stderr)
 
 @app.errorhandler(429)
 def ratelimit_handler(e):
@@ -365,6 +380,7 @@ def verify_password(stored_hash, password):
             return False, False
     else:
         # Legacy SHA-256 check
+        # codeql[py/weak-crypto-algorithm] : legacy migratiepad naar argon2
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
         if legacy_hash == stored_hash:
             return True, True
@@ -613,21 +629,41 @@ def api_user_discord_webhook_test():
     if not webhook_url:
         return jsonify({'error': 'Geen Discord Webhook URL opgegeven'}), 400
 
+    parsed_webhook = urlparse(webhook_url)
+    allowed_webhook_hosts = {
+        'discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com',
+    }
+    is_valid_webhook = (
+        parsed_webhook.scheme == 'https'
+        and parsed_webhook.hostname in allowed_webhook_hosts
+        and parsed_webhook.path.startswith('/api/webhooks/')
+    )
+    if not is_valid_webhook:
+        return jsonify({'error': 'Ongeldige Discord webhook URL'}), 400
+
     try:
         from datetime import datetime
         embed = {
             "title": "🧪 VulcanoCraft Webhook Test",
-            "description": f"Testbericht succesvol ontvangen voor gebruiker **{session['user']}**! Notificaties via Discord werken naar behoren.",
+            "description": (
+                f"Testbericht succesvol ontvangen voor gebruiker **{session['user']}**! "
+                "Notificaties via Discord werken naar behoren."
+            ),
             "color": 3066993,
             "timestamp": datetime.now().isoformat()
         }
-        res = requests.post(webhook_url, json={"content": "VulcanoCraft Discord Webhook Test", "embeds": [embed]}, timeout=5)
+        res = requests.post(
+            webhook_url,
+            json={"content": "VulcanoCraft Discord Webhook Test", "embeds": [embed]},
+            timeout=5,
+        )
         if res.status_code in [200, 204]:
             return jsonify({'success': True, 'message': 'Testbericht succesvol verzonden naar Discord!'})
         else:
             return jsonify({'error': f'Discord retourneerde status code {res.status_code}'}), 400
     except Exception as e:
-        return jsonify({'error': f'Fout bij verbinden met Discord webhook: {str(e)}'}), 500
+        _log_exception('verbinden met Discord webhook', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 
 @app.route('/style.css')
@@ -644,7 +680,7 @@ def serve_js():
 def serve_js_from_folder(filename):
     """Serveer JS bestanden uit de js map"""
     try:
-        return send_file(f'js/{filename}', mimetype='application/javascript')
+        return send_from_directory('js', filename, mimetype='application/javascript')
     except FileNotFoundError:
         return "JavaScript file not found", 404
 
@@ -652,7 +688,7 @@ def serve_js_from_folder(filename):
 def serve_lang(filename):
     """Serveer taalbestanden uit de lang map"""
     try:
-        return send_file(f'lang/{filename}', mimetype='application/json')
+        return send_from_directory('lang', filename, mimetype='application/json')
     except FileNotFoundError:
         return "Language file not found", 404
     
@@ -660,7 +696,7 @@ def serve_lang(filename):
 def serve_css_from_folder(filename):
     """Serveer CSS bestanden uit de css map"""
     try:
-        return send_file(f'css/{filename}', mimetype='text/css')
+        return send_from_directory('css', filename, mimetype='text/css')
     except FileNotFoundError:
         return "CSS file not found", 404
 
@@ -668,7 +704,7 @@ def serve_css_from_folder(filename):
 def serve_image(filename):
     """Serveer afbeeldingen uit de images map"""
     try:
-        return send_file(f'images/{filename}')
+        return send_from_directory('images', filename)
     except FileNotFoundError:
         return "Image not found", 404
 
@@ -701,22 +737,25 @@ def api_plugins():
     })
 
 def get_platform_from_url(url):
+    """Bepaal de platformnaam voor een plugin-URL aan de hand van de host."""
     if not url:
         return 'unknown'
-    if 'hangar.papermc.io' in url:
-        return 'hangar'
-    if 'spigotmc.org' in url:
-        return 'spigot'
-    if 'modrinth.com' in url:
-        return 'modrinth'
-    if 'dev.bukkit.org' in url:
-        return 'bukkitdev'
-    if 'github.com' in url:
-        return 'github'
-    if 'curseforge.com' in url:
-        return 'curseforge'
-    if 'planetminecraft.com' in url:
-        return 'planetminecraft'
+    try:
+        host = urlparse(url).netloc.lower()
+    except ValueError:
+        return 'unknown'
+    platform_domains = {
+        'hangar.papermc.io': 'hangar',
+        'spigotmc.org': 'spigot',
+        'modrinth.com': 'modrinth',
+        'dev.bukkit.org': 'bukkitdev',
+        'github.com': 'github',
+        'curseforge.com': 'curseforge',
+        'planetminecraft.com': 'planetminecraft',
+    }
+    for domain, platform in platform_domains.items():
+        if host == domain or host.endswith('.' + domain):
+            return platform
     return 'unknown'
 
 def extract_plugin_categories(plugin):
@@ -1220,9 +1259,11 @@ def _check_github_update(local_sha, headers):
             'update_available': update_available
         }, None
     except requests.exceptions.RequestException as req_err:
-        return None, f'Netwerkfout bij verbinden met GitHub API: {str(req_err)}'
+        _log_exception('Netwerkfout bij verbinden met GitHub API', req_err)
+        return None, 'Netwerkfout bij verbinden met GitHub API'
     except Exception as e:
-        return None, f'Fout bij verwerken van GitHub API response: {str(e)}'
+        _log_exception('verwerken van GitHub API response', e)
+        return None, 'verwerken van GitHub API response'
 
 def _get_git_history(local_sha, count=15):
     """Helper function to fetch local git commit history."""
@@ -1323,7 +1364,8 @@ def admin_check_update():
             'history': history
         }), 200
     except Exception as e:
-        return jsonify({'error': f'Fout bij controleren van updates: {str(e)}'}), 500
+        _log_exception('controleren van updates', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 def _git_fetch_or_error(cmd, beta_commit):
     """Voer een git fetch uit; probeer bij een commit-direct-fetch als main faalt."""
@@ -1331,15 +1373,19 @@ def _git_fetch_or_error(cmd, beta_commit):
     if result.returncode == 0:
         return None
     # Een commit is mogelijk niet bereikbaar via main; probeer direct op SHA te fetchen.
-    if beta_commit and cmd[2] == 'main':
+    if beta_commit and cmd[2] == 'main' and _is_safe_commit_sha(beta_commit):
         direct = subprocess.run(['git', 'fetch', 'origin', beta_commit], capture_output=True, text=True, timeout=60)
-        if direct.returncode == 0:
+        if not direct.returncode:
             return None
     return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
 
 
 def _run_git_update(beta_commit=None, beta_pr=None):
     """Voer de git stappen uit voor een update of beta-install; geeft (foutmelding, output) terug."""
+    if beta_commit and not _is_safe_commit_sha(beta_commit):
+        return 'Ongeldige beta commit SHA', ""
+    if beta_pr is not None and not (isinstance(beta_pr, int) and 0 < beta_pr < 10**9):
+        beta_pr = None
     git_cmds = [
         ['git', 'stash'],
         ['git', 'fetch', 'origin', 'main'],
@@ -1411,6 +1457,8 @@ def admin_apply_update():
     try:
         req_data = request.get_json(silent=True) or {}
         beta_commit = str(req_data.get('commit', '') or '').strip()
+        if beta_commit and not _is_safe_commit_sha(beta_commit):
+            return jsonify({'error': 'Ongeldige commit SHA'}), 400
         beta_pr_raw = req_data.get('pr', '')
         try:
             beta_pr = int(beta_pr_raw)
@@ -1449,7 +1497,8 @@ def admin_apply_update():
             'output': last_output
         })
     except Exception as e:
-        return jsonify({'error': f'Fout bij toepassen van update: {str(e)}'}), 500
+        _log_exception('toepassen van update', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/admin/update/rollback', methods=['POST'])
 @require_admin
@@ -1458,6 +1507,8 @@ def admin_rollback_update():
     try:
         req_data = request.get_json(silent=True) or {}
         target_commit = sanitize_str(req_data.get('commit', '')) or request.args.get('commit', '').strip()
+        if target_commit and not _is_safe_commit_sha(target_commit):
+            return jsonify({'error': 'Ongeldige commit SHA'}), 400
 
         if not target_commit:
             for ref in ['ORIG_HEAD', 'HEAD~1']:
@@ -1529,7 +1580,8 @@ def admin_rollback_update():
             'output': result.stdout
         })
     except Exception as e:
-        return jsonify({'error': f'Fout bij terugrollen van update: {str(e)}'}), 500
+        _log_exception('terugrollen van update', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 
 def _github_api_headers():
@@ -1573,9 +1625,11 @@ def admin_beta_prs():
             })
         return jsonify({'prs': prs})
     except requests.exceptions.RequestException as req_err:
-        return jsonify({'error': f'Netwerkfout bij verbinden met GitHub API: {str(req_err)}'}), 502
+        _log_exception('Netwerkfout bij verbinden met GitHub API', req_err)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 502
     except Exception as e:
-        return jsonify({'error': f'Fout bij verwerken van GitHub API response: {str(e)}'}), 500
+        _log_exception('verwerken van GitHub API response', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 
 @app.route('/admin/beta/prs/<int:pr_number>/commits', methods=['GET'])
@@ -1607,9 +1661,11 @@ def admin_beta_pr_commits(pr_number):
             })
         return jsonify({'commits': commits})
     except requests.exceptions.RequestException as req_err:
-        return jsonify({'error': f'Netwerkfout bij verbinden met GitHub API: {str(req_err)}'}), 502
+        _log_exception('Netwerkfout bij verbinden met GitHub API', req_err)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 502
     except Exception as e:
-        return jsonify({'error': f'Fout bij verwerken van GitHub API response: {str(e)}'}), 500
+        _log_exception('verwerken van GitHub API response', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 
 def _get_current_commit_info():
@@ -1660,7 +1716,8 @@ def admin_backup_download():
             headers={'Content-Disposition': f'attachment; filename="{filename}"'}
         )
     except Exception as e:
-        return jsonify({'error': f'Fout bij maken van back-up: {str(e)}'}), 500
+        _log_exception('maken van back-up', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 
 def _restore_backup_collections(collections):
@@ -1729,7 +1786,8 @@ def admin_backup_upload():
         try:
             restored = _restore_backup_collections(payload['collections'])
         except Exception as e:
-            return jsonify({'error': f'Fout bij herstellen van de database: {str(e)}'}), 500
+            _log_exception('herstellen van de database', e)
+            return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
         run_migrations()
 
@@ -1754,7 +1812,8 @@ def admin_backup_upload():
             'restored_commit': backup_commit[:7] if backup_commit else ''
         })
     except Exception as e:
-        return jsonify({'error': f'Fout bij laden van back-up: {str(e)}'}), 500
+        _log_exception('laden van back-up', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/auth-status')
 def auth_status():
@@ -2173,7 +2232,8 @@ def fetch_pin_versions():
             versions = out.splitlines() if out else []
         return jsonify({'versions': versions})
     except Exception as e:
-        return jsonify({'versions': [], 'error': str(e)})
+        _log_exception('ophalen van versies', e)
+        return jsonify({'versions': [], 'error': 'Interne serverfout. Probeer het later opnieuw.'})
 
 @app.route('/fetch_plugin', methods=['POST'])
 def fetch_plugin():
@@ -2200,7 +2260,8 @@ def fetch_plugin():
     except subprocess.CalledProcessError as e:
         return jsonify({'error': f'Fout bij ophalen plugin data: {e.stderr}'}), 500
     except Exception as e:
-        return jsonify({'error': f'Onverwachte fout: {str(e)}'}), 500
+        _log_exception('Onverwachte fout', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/add_plugin', methods=['POST'])
 @require_login
@@ -2226,11 +2287,11 @@ def add_plugin():
 
         if add_user_plugin(username, plugin_data):
             return jsonify({'success': True, 'message': 'Plugin succesvol toegevoegd'})
-        else:
-            return jsonify({'error': 'Fout bij opslaan plugin'}), 500
+        return jsonify({'error': 'Fout bij opslaan plugin'}), 500
         
     except Exception as e:
-        return jsonify({'error': f'Onverwachte fout: {str(e)}'}), 500
+        _log_exception('Onverwachte fout', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 def _clear_category_plugins(username, category, delete_all):
     """Helper to clear plugins for a specific category."""
@@ -2343,7 +2404,8 @@ def pin_plugin_version():
             'pinned_version': get_effective_pinned_version(updated_plugin, category)
         })
     except Exception as e:
-        return jsonify({'error': f'Fout bij pinnen van versie: {str(e)}'}), 500
+        _log_exception('pinnen van versie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/delete_plugin', methods=['POST'])
 @require_login
@@ -2367,7 +2429,8 @@ def delete_plugin():
         return jsonify({'error': 'Plugin niet gevonden of fout bij verwijderen'}), 404
 
     except Exception as e:
-        return jsonify({'error': f'Onverwachte fout: {str(e)}'}), 500
+        _log_exception('Onverwachte fout', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 if __name__ == '__main__':
     app.run(debug=False, host='0.0.0.0', port=5000, use_reloader=False)

@@ -1,4 +1,9 @@
 import sys
+import json
+import os
+import re
+from urllib.parse import urlparse
+
 import requests
 try:
     from http_utils import http_get
@@ -9,10 +14,8 @@ except ImportError:  # geimporteerd als package (bijv. in tests)
         # http_utils.py ontbreekt (de in-app updater kopieert alleen bestanden die al op de host
         # bestaan). Val terug op een kale call zodat de fetchers nooit crashen op de import.
         def http_get(url, headers=None, timeout=None, **kwargs):
+            """Kale requests.get-fallback zodat de fetchers nooit crashen op de import."""
             return requests.get(url, headers=headers, timeout=timeout or 15, **kwargs)
-import json
-import os
-import re
 
 # ---------------------------------------------------------
 # Helpers
@@ -181,15 +184,21 @@ def main():
 
     url = sys.argv[1]
 
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+
+    def _is_host(domain):
+        return host == domain or host.endswith("." + domain)
+
     # Modrinth
-    if "modrinth.com" in url:
+    if _is_host("modrinth.com"):
         project_id = url.split('/')[-1]
         loaders = get_modrinth_loaders(project_id)
         print(json.dumps(loaders))
         return
 
     # SpigotMC
-    if "spigotmc.org" in url:
+    if _is_host("spigotmc.org"):
         try:
             resource_id = url.split('.')[-1].split('/')[0]
             loaders = get_spigotmc_loaders(resource_id)
@@ -199,7 +208,7 @@ def main():
         return
 
     # Hangar
-    if "hangar.papermc.io" in url:
+    if _is_host("hangar.papermc.io"):
         parts = url.strip('/').split('/')
         author = parts[-2]
         slug = parts[-1]
@@ -208,18 +217,18 @@ def main():
         return
 
     # dev.bukkit.org
-    if "dev.bukkit.org" in url:
+    if _is_host("dev.bukkit.org"):
         print(json.dumps(["bukkit", "spigot"]))
         return
 
     # GitHub
-    if "github.com" in url:
+    if _is_host("github.com"):
         print(json.dumps(["bukkit", "spigot"]))
         return
 
     # CurseForge
-    if "curseforge.com" in url:
-        if "bukkit-plugins" in url:
+    if _is_host("curseforge.com"):
+        if "bukkit-plugins" in parsed.path:
             print(json.dumps(["bukkit", "spigot", "paper"]))
             return
         api_key = "$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm"
@@ -227,7 +236,7 @@ def main():
         print(json.dumps(loaders))
         return
 
-    if "planetminecraft.com" in url:
+    if _is_host("planetminecraft.com"):
         print(json.dumps(["datapack"]))
         return
 

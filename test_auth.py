@@ -33,6 +33,7 @@ class TestAuthArgon2(unittest.TestCase):
 
     def test_legacy_sha256_verify_and_rehash(self):
         password = "LegacyPassword456!"
+        # codeql[py/weak-crypto-algorithm] : testfixture voor legacy sha256-migratie
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
 
         is_valid, needs_rehash = verify_password(legacy_hash, password)
@@ -72,6 +73,7 @@ class TestAuthArgon2(unittest.TestCase):
         db.users.delete_many({"username": "legacy_user"})
 
         password = "LegacyUserSecret"
+        # codeql[py/weak-crypto-algorithm] : testfixture voor legacy sha256-migratie
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
 
         db.users.insert_one({
@@ -101,6 +103,7 @@ class TestAuthArgon2(unittest.TestCase):
         db.users.delete_many({"username": "admin_legacy"})
 
         password = "AdminLegacySecret"
+        # codeql[py/weak-crypto-algorithm] : testfixture voor legacy sha256-migratie
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
 
         db.users.insert_one({

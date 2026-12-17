@@ -26,7 +26,7 @@ def create_admin():
     users_collection.insert_one(admin_user)
     print("Admin user created!")
     print("Username: admin")
-    print(f"Password: {default_password}")
+    print("Password: [verborgen - wijzig het wachtwoord na de eerste login]")
     print("Role: admin")
 
 if __name__ == '__main__':
