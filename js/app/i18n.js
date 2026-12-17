@@ -1,3 +1,22 @@
+// Alleen een veilige subset van HTML toestaan in vertalingen (<strong>, <code>, <em>, <br>).
+function sanitizeI18nHtml(html) {
+    const allowedTags = new Set(["STRONG", "CODE", "EM", "BR", "B", "I"]);
+    const doc = new DOMParser().parseFromString(String(html), "text/html");
+    const clean = (node) => {
+        [...node.children].forEach((child) => {
+            if (!allowedTags.has(child.tagName)) {
+                child.replaceWith(...child.childNodes);
+                clean(node);
+                return;
+            }
+            [...child.attributes].forEach((attr) => child.removeAttribute(attr.name));
+            clean(child);
+        });
+    };
+    clean(doc.body);
+    return doc.body.innerHTML;
+}
+
 class I18n {
     constructor() {
         this.currentLang = localStorage.getItem('user_language') || 'nl';
@@ -101,7 +120,7 @@ class I18n {
 
         document.querySelectorAll('[data-i18n-html]').forEach(el => {
             const key = el.getAttribute('data-i18n-html');
-            el.innerHTML = this.t(key);
+            el.innerHTML = sanitizeI18nHtml(this.t(key));
         });
 
         document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {

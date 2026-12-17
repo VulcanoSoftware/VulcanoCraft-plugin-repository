@@ -2,6 +2,15 @@ import ApiAdmin from './api-admin.js';
 import { showAlertModal, showConfirmModal } from './modals.js';
 import i18n from './i18n.js';
 
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, '&#39;');
+}
+
 class AdminPage {
     constructor() {
         this.adminLoadingState = document.getElementById('adminLoadingState');
@@ -1185,7 +1194,7 @@ class AdminPage {
     }
 
     _renderCategory(category) {
-        const safeCatName = category.name.replace(/'/g, "\\'");
+        const safeCatName = escapeHtml(category.name);
         const catPluginsCount = (this.pluginsCache || []).filter(p => p.category === category.name || (Array.isArray(p.categories) && p.categories.includes(category.name))).length;
         const pluginWord = catPluginsCount === 1 ? i18n.t('common.plugin') : i18n.t('common.plugins');
         return `

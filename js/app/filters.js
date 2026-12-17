@@ -133,14 +133,20 @@ class Filters {
 
     _getPlatformFromUrl(url) {
         if (!url) return 'unknown';
-        if (url.includes('hangar.papermc.io')) return 'hangar';
-        if (url.includes('spigotmc.org')) return 'spigot';
-        if (url.includes('modrinth.com')) return 'modrinth';
-        if (url.includes('dev.bukkit.org')) return 'bukkitdev';
-        if (url.includes('github.com')) return 'github';
-        if (url.includes('curseforge.com')) return 'curseforge';
-        if (url.includes('planetminecraft.com')) return 'planetminecraft';
-        return 'unknown';
+        try {
+            const host = new URL(url, 'https://vulcanocraft.invalid').hostname.toLowerCase();
+            const matches = (domain) => host === domain || host.endsWith('.' + domain);
+            if (matches('hangar.papermc.io')) return 'hangar';
+            if (matches('spigotmc.org')) return 'spigot';
+            if (matches('modrinth.com')) return 'modrinth';
+            if (matches('dev.bukkit.org')) return 'bukkitdev';
+            if (matches('github.com')) return 'github';
+            if (matches('curseforge.com')) return 'curseforge';
+            if (matches('planetminecraft.com')) return 'planetminecraft';
+            return 'unknown';
+        } catch (e) {
+            return 'unknown';
+        }
     }
 
     _debounce(func, wait) {

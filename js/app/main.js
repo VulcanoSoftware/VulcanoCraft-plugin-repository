@@ -5,6 +5,15 @@ import Filters from './filters.js';
 import Auth from './auth.js';
 import i18n from './i18n.js';
 
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, '&#39;');
+}
+
 class App {
     constructor() {
         this.authStatus = {};
@@ -364,7 +373,7 @@ class App {
         if (listEl) {
             listEl.innerHTML = missingCats.map(c => `
                 <li class="list-group-item d-flex align-items-center">
-                    <i class="fas fa-folder me-2 text-primary"></i>${c}
+                    <i class="fas fa-folder me-2 text-primary"></i>${escapeHtml(c)}
                 </li>`).join('');
         }
 

@@ -1,3 +1,12 @@
+function escapeHtml(value) {
+    return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, '&#39;');
+}
+
 document.addEventListener("DOMContentLoaded", function () {
     // Check auth status on load
     checkAuthStatus();
@@ -284,7 +293,7 @@ document.addEventListener("DOMContentLoaded", function () {
                             successAlert.className =
                                 "alert alert-success alert-dismissible fade show";
                             successAlert.innerHTML = `
-                                <img src="images/success-icon.png" class="btn-icon" alt="Succes"> Plugin "${pluginTitle}" succesvol verwijderd!
+                                <img src="images/success-icon.png" class="btn-icon" alt="Succes"> Plugin &quot;${escapeHtml(pluginTitle)}&quot; succesvol verwijderd!
                                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                             `;
                             document
@@ -1070,14 +1079,20 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function getPlatformFromUrl(url) {
         if (!url) return "unknown";
-        if (url.includes("hangar.papermc.io")) return "hangar";
-        if (url.includes("spigotmc.org")) return "spigot";
-        if (url.includes("modrinth.com")) return "modrinth";
-        if (url.includes("dev.bukkit.org")) return "bukkitdev";
-        if (url.includes("github.com")) return "github";
-        if (url.includes("curseforge.com")) return "curseforge";
-        if (url.includes("planetminecraft.com")) return "planetminecraft";
-        return "unknown";
+        try {
+            const host = new URL(url, "https://vulcanocraft.invalid").hostname.toLowerCase();
+            const matches = (domain) => host === domain || host.endsWith("." + domain);
+            if (matches("hangar.papermc.io")) return "hangar";
+            if (matches("spigotmc.org")) return "spigot";
+            if (matches("modrinth.com")) return "modrinth";
+            if (matches("dev.bukkit.org")) return "bukkitdev";
+            if (matches("github.com")) return "github";
+            if (matches("curseforge.com")) return "curseforge";
+            if (matches("planetminecraft.com")) return "planetminecraft";
+            return "unknown";
+        } catch (e) {
+            return "unknown";
+        }
     }
 
     function renderFilteredPlugins(isLoggedIn = false, userRole = "user") {
