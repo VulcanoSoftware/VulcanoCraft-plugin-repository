@@ -344,5 +344,10 @@
   "auth.login_failed": "Login failed",
   "auth.register_failed": "Registration failed",
   "common.latest": "Latest",
-  "changes.versions_updated_label": "Supported versions updated"
+  "changes.versions_updated_label": "Supported versions updated",
+  "changes.versions_added": "new",
+  "changes.versions_removed": "removed",
+  "changes.versions_unchanged": "Supported versions unchanged",
+  "changes.versions_before": "Before",
+  "changes.versions_after": "After"
 }

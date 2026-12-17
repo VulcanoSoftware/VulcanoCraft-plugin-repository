@@ -344,5 +344,10 @@
   "auth.login_failed": "Login failed",
   "auth.register_failed": "Registration failed",
   "common.latest": "Nieuwste",
-  "changes.versions_updated_label": "Ondersteunde versies bijgewerkt"
+  "changes.versions_updated_label": "Ondersteunde versies bijgewerkt",
+  "changes.versions_added": "nieuw",
+  "changes.versions_removed": "verwijderd",
+  "changes.versions_unchanged": "Ondersteunde versies ongewijzigd",
+  "changes.versions_before": "Voor",
+  "changes.versions_after": "Na"
 }

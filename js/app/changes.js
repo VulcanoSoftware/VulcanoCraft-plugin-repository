@@ -118,11 +118,11 @@ class ChangesPage {
             html += `
                 <div class="mb-4">
                     <div class="d-flex align-items-center mb-3">
-                        <span class="change-date-header badge bg-info text-dark fs-6 fw-bold me-2"><i class="far fa-calendar-alt me-1"></i> ${dateStr}</span>
+                        <span class="change-date-header badge fs-6 fw-bold me-2"><i class="far fa-calendar-alt me-1"></i> ${dateStr}</span>
                         <hr class="flex-grow-1 my-0 opacity-50 border-secondary">
                     </div>
                     <div class="row g-3">
-                        ${items.map(item => this._createChangeCard(item)).join('')}
+                        ${items.map((item, idx) => this._createChangeCard(item, idx)).join('')}
                     </div>
                 </div>`;
         }
@@ -203,14 +203,55 @@ class ChangesPage {
         return `<span class="badge bg-info text-dark"><i class="fas fa-sync-alt me-1"></i>${i18n.t('changes.action_update') || 'Update'}</span>`;
     }
 
-    _renderVersionBadges(oldVer, newVer) {
-        if (!oldVer && !newVer) return '';
-        return `
-            <div class="d-flex align-items-center gap-2 mt-2 p-2 rounded bg-black bg-opacity-40 border border-secondary small">
-                <span class="badge bg-secondary text-light text-truncate border border-light border-opacity-25" style="max-width: 140px;" title="${oldVer || '-'}">${oldVer || '-'}</span>
-                <i class="fas fa-arrow-right text-info"></i>
-                <span class="badge bg-success text-white fw-bold text-truncate" style="max-width: 140px;" title="${newVer || '-'}">${newVer || '-'}</span>
-            </div>`;
+    _splitVersions(value) {
+        return String(value === undefined || value === null ? '' : value).split(/\s+/).filter(Boolean);
+    }
+
+    _diffVersions(oldVer, newVer) {
+        const oldList = this._splitVersions(oldVer);
+        const newList = this._splitVersions(newVer);
+        const oldSet = new Set(oldList);
+        const newSet = new Set(newList);
+        return {
+            added: newList.filter(v => !oldSet.has(v)),
+            removed: oldList.filter(v => !newSet.has(v)),
+            oldList,
+            newList
+        };
+    }
+
+    _escapeText(value) {
+        return String(value === undefined || value === null ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    _renderPills(versions, cls) {
+        return `<div class="change-pills">${versions.map(v => `<span class="change-pill ${cls}">${this._escapeText(v)}</span>`).join('')}</div>`;
+    }
+
+    _renderDiffRow(icon, colorCls, count, label, pills) {
+        return `<div class="change-diff-row"><span class="change-diff-label ${colorCls}"><i class="fas ${icon} me-1"></i>${count} ${label}</span>${pills}</div>`;
+    }
+
+    _renderVersionDiff(oldVer, newVer) {
+        const { added, removed, oldList, newList } = this._diffVersions(oldVer, newVer);
+        if (!oldList.length && !newList.length) return '';
+
+        const beforeLabel = i18n.t('changes.versions_before') || 'Voor';
+        const afterLabel = i18n.t('changes.versions_after') || 'Na';
+        const tooltip = this._escapeAttr(`${beforeLabel}: ${oldList.join(', ') || '-'} | ${afterLabel}: ${newList.join(', ') || '-'}`);
+
+        const rows = [];
+        if (added.length) {
+            rows.push(this._renderDiffRow('fa-plus-circle', 'text-success', added.length, i18n.t('changes.versions_added') || 'nieuw', this._renderPills(added, 'change-pill-added')));
+        }
+        if (removed.length) {
+            rows.push(this._renderDiffRow('fa-minus-circle', 'text-danger', removed.length, i18n.t('changes.versions_removed') || 'verwijderd', this._renderPills(removed, 'change-pill-removed')));
+        }
+        if (!rows.length) {
+            rows.push(`<div class="change-diff-row"><span class="change-diff-label opacity-75">${i18n.t('changes.versions_unchanged') || 'Ondersteunde versies ongewijzigd'}</span></div>`);
+        }
+        return `<div class="change-diff" title="${tooltip}">${rows.join('')}</div>`;
     }
 
     _escapeAttr(value) {
@@ -218,26 +259,24 @@ class ChangesPage {
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    _createChangeCard(item) {
+    _createChangeCard(item, idx = 0) {
         const timeStr = item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
         const title = item.plugin_title || 'Plugin';
         const action = item.action || 'update';
-        const owner = item.owner ? `<small class="text-light opacity-75 ms-2"><i class="fas fa-user me-1"></i>${item.owner}</small>` : '';
+        const owner = item.owner ? `<small class="change-plugin-owner ms-2"><i class="fas fa-user me-1"></i>${this._escapeText(item.owner)}</small>` : '';
         const actionBadge = this._getChangeActionBadge(action);
-        const versionBadges = this._renderVersionBadges(item.old_version, item.new_version);
+        const delay = Math.min(idx * 70, 560);
 
-        // De details-sentence van een version_update herhaalt volledige
-        // versielijsten; die zijn al zichtbaar in de oud -> nieuw badges.
         const bodyHtml = action === 'version_update'
-            ? `<div class="small text-light fw-medium mb-2"><i class="fas fa-level-up-alt text-success me-1"></i>${i18n.t('changes.versions_updated_label')}</div>${versionBadges}`
-            : `<div class="small text-light fw-medium mb-0 change-details" title="${this._escapeAttr(item.details)}">${item.details || ''}</div>`;
+            ? `<div class="change-versions-title"><i class="fas fa-level-up-alt text-success me-1"></i>${i18n.t('changes.versions_updated_label')}</div>${this._renderVersionDiff(item.old_version, item.new_version)}`
+            : `<div class="small change-details" title="${this._escapeAttr(item.details)}">${this._escapeText(item.details)}</div>`;
 
         return `
             <div class="col-md-6 col-lg-4">
-                <div class="card h-100 shadow-sm change-card change-card-${this._escapeAttr(action)}">
+                <div class="card h-100 shadow-sm dark-glass-card change-card change-card-${this._escapeAttr(action)}" style="animation-delay:${delay}ms">
                     <div class="card-header bg-transparent d-flex justify-content-between align-items-center border-bottom border-secondary">
                         <div class="d-flex align-items-center min-w-0 me-2">
-                            <h6 class="card-title text-white mb-0 text-truncate fw-bold">${title}</h6>
+                            <h6 class="card-title change-plugin-title mb-0 text-truncate fw-bold">${this._escapeText(title)}</h6>
                             ${owner}
                         </div>
                         ${actionBadge}
@@ -245,9 +284,9 @@ class ChangesPage {
                     <div class="card-body">
                         ${bodyHtml}
                     </div>
-                    <div class="card-footer bg-transparent d-flex justify-content-between align-items-center border-top border-secondary small text-light opacity-75">
-                        <span><i class="far fa-clock me-1 text-info"></i>${timeStr}</span>
-                        ${item.url ? `<a href="${item.url}" target="_blank" class="text-info fw-bold text-decoration-none"><i class="fas fa-external-link-alt me-1"></i>${i18n.t('common.view') || 'Bekijk'}</a>` : ''}
+                    <div class="card-footer bg-transparent d-flex justify-content-between align-items-center border-top border-secondary small">
+                        <span class="change-plugin-owner"><i class="far fa-clock me-1 text-info"></i>${timeStr}</span>
+                        ${item.url ? `<a href="${item.url}" target="_blank" rel="noopener" class="text-info fw-bold text-decoration-none"><i class="fas fa-external-link-alt me-1"></i>${i18n.t('common.view') || 'Bekijk'}</a>` : ''}
                     </div>
                 </div>
             </div>`;
