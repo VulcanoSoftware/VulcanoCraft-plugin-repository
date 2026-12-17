@@ -222,37 +222,37 @@ def get_github_description(repo_slug):
 def detect_platform(url):
     try:
         parsed = urlparse(url)
-        host = parsed.netloc
+        host = parsed.netloc.lower()
 
-        if "modrinth.com" in host:
+        if host == "modrinth.com" or host.endswith(".modrinth.com"):
             match = re.search(r"/(plugin|mod)/([^/]+)/?", parsed.path)
             if match:
                 return "modrinth", match.group(2)
 
-        elif "spigotmc.org" in host:
+        elif host == "spigotmc.org" or host.endswith(".spigotmc.org"):
             return "spigot", url
 
-        elif "hangar.papermc.io" in host:
+        elif host == "hangar.papermc.io" or host.endswith(".hangar.papermc.io"):
             match = re.search(r"/([^/]+)/([^/]+)/?$", parsed.path)
             if match:
                 author = match.group(1)
                 project = match.group(2)
                 return "hangar", f"{author}/{project}"
 
-        elif "dev.bukkit.org" in host:
+        elif host == "dev.bukkit.org" or host.endswith(".dev.bukkit.org"):
             match = re.search(r"/projects/([^/]+)/?", parsed.path)
             if match:
                 return "bukkitdev", match.group(1)
 
-        elif "github.com" in host:
+        elif host == "github.com" or host.endswith(".github.com"):
             parts = parsed.path.strip('/').split('/')
             if len(parts) >= 2:
                 return "github", f"{parts[0]}/{parts[1]}"
 
-        elif "curseforge.com" in host:
+        elif host == "curseforge.com" or host.endswith(".curseforge.com"):
             return "curseforge", url
 
-        elif "planetminecraft.com" in host:
+        elif host == "planetminecraft.com" or host.endswith(".planetminecraft.com"):
             return "planetminecraft", url
 
         return None, None
