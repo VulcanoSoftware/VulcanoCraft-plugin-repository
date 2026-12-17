@@ -33,7 +33,7 @@ class TestAuthArgon2(unittest.TestCase):
 
     def test_legacy_sha256_verify_and_rehash(self):
         password = "LegacyPassword456!"
-        # codeql[py/weak-crypto-algorithm] : testfixture voor legacy sha256-migratie
+        # codeql[py/weak-sensitive-data-hashing] : testfixture voor legacy sha256-migratie
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
 
         is_valid, needs_rehash = verify_password(legacy_hash, password)
@@ -73,7 +73,7 @@ class TestAuthArgon2(unittest.TestCase):
         db.users.delete_many({"username": "legacy_user"})
 
         password = "LegacyUserSecret"
-        # codeql[py/weak-crypto-algorithm] : testfixture voor legacy sha256-migratie
+        # codeql[py/weak-sensitive-data-hashing] : testfixture voor legacy sha256-migratie
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
 
         db.users.insert_one({
@@ -103,7 +103,7 @@ class TestAuthArgon2(unittest.TestCase):
         db.users.delete_many({"username": "admin_legacy"})
 
         password = "AdminLegacySecret"
-        # codeql[py/weak-crypto-algorithm] : testfixture voor legacy sha256-migratie
+        # codeql[py/weak-sensitive-data-hashing] : testfixture voor legacy sha256-migratie
         legacy_hash = hashlib.sha256(password.encode()).hexdigest()
 
         db.users.insert_one({
@@ -178,9 +178,11 @@ class TestAuthArgon2(unittest.TestCase):
         })
         self.assertIn(resp2.status_code, [400, 401])
 
+    @patch('webserver._restart_server_soon')
     @patch('subprocess.run')
     @patch('os._exit')
-    def test_admin_apply_update_executes_pip_install(self, mock_exit, mock_subprocess_run):
+    def test_admin_apply_update_executes_pip_install(self, _mock_exit, mock_run, _mock_restart):
+        """De apply-update endpoint voert pip install uit en meldt succes."""
         db.users.delete_many({"username": "admin_test"})
         db.users.insert_one({
             'username': 'admin_test',
@@ -192,7 +194,7 @@ class TestAuthArgon2(unittest.TestCase):
         mock_process.returncode = 0
         mock_process.stdout = "Already up to date."
         mock_process.stderr = ""
-        mock_subprocess_run.return_value = mock_process
+        mock_run.return_value = mock_process
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_test'
@@ -209,7 +211,7 @@ class TestAuthArgon2(unittest.TestCase):
             call(['git', 'reset', '--hard', 'origin/main'], capture_output=True, text=True, timeout=60),
             call([sys.executable, '-m', 'pip', 'install', '-r', 'requirements.txt'], capture_output=True, text=True, timeout=120)
         ]
-        mock_subprocess_run.assert_has_calls(expected_calls, any_order=False)
+        mock_run.assert_has_calls(expected_calls, any_order=False)
 
         db.users.delete_many({"username": "admin_test"})
 
@@ -295,9 +297,11 @@ class TestAuthArgon2(unittest.TestCase):
         db.users.delete_many({"username": "user_cat_clear"})
         db.plugins.delete_many({"owner": "user_cat_clear"})
 
+    @patch('webserver._restart_server_soon')
     @patch('subprocess.run')
     @patch('os._exit')
-    def test_admin_rollback_update(self, mock_exit, mock_subprocess_run):
+    def test_admin_rollback_update(self, _mock_exit, mock_run, _mock_restart):
+        """De rollback endpoint rolt terug naar ORIG_HEAD/HEAD~1 en meldt succes."""
         db.users.delete_many({"username": "admin_rollback"})
         db.users.insert_one({
             'username': 'admin_rollback',
@@ -309,7 +313,7 @@ class TestAuthArgon2(unittest.TestCase):
         mock_process.returncode = 0
         mock_process.stdout = "e24c88d5e6489593183622146742bca77ee26aef\n"
         mock_process.stderr = ""
-        mock_subprocess_run.return_value = mock_process
+        mock_run.return_value = mock_process
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_rollback'
