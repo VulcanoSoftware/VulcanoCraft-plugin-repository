@@ -379,6 +379,10 @@ More details about roles and permissions can be found in `ADMIN_ROLES.md`.
 - `POST /admin/users/<username>/role` – Change a user's role (admin)
 - `GET /admin/plugins` – Get all plugins (admin)
 - `DELETE /admin/plugins/<path:url>` – Delete a plugin (admin)
+- `GET /admin/beta/prs` – Get open pull requests for beta updates (admin)
+- `GET /admin/beta/prs/<pr>/commits` – Get the commits of a pull request (admin)
+- `GET /admin/backup/download` – Download a full backup of the database (admin)
+- `POST /admin/backup/upload` – Upload and load a backup (admin)
 
 ---
 <p align="right">made possible by <code>_.g.a.u.t.a.m._</code> on discord.</p>

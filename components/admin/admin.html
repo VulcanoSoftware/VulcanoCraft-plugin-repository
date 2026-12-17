@@ -102,6 +102,10 @@
                   <input class="form-check-input" id="registrationToggle" type="checkbox">
                   <label class="form-check-label" for="registrationToggle" data-i18n="admin.allow_registration">Registratie toestaan</label>
                 </div>
+                <div class="form-check form-switch mb-3">
+                  <input class="form-check-input" id="betaTesterToggle" type="checkbox">
+                  <label class="form-check-label" for="betaTesterToggle" data-i18n="admin.beta_tester">Beta-tester</label>
+                </div>
                 <div class="row g-3 align-items-center">
                   <div class="col-auto">
                     <label for="retentionDaysInput" class="col-form-label fw-bold" data-i18n="admin.retention_days_label">Bewaartermijn wijzigingshistorie (dagen):</label>
@@ -148,6 +152,60 @@
                       <p class="mb-0"><strong data-i18n="admin.date">Datum</strong>: <span id="commitDate"></span></p>
                     </div>
                     <div class="alert alert-info mt-3 mb-0" id="updateAlert" style="display: none;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mb-5" id="betaUpdatesSection" style="display: none;">
+                <h4><i class="fas fa-flask me-2"></i><span data-i18n="admin.beta_updates">Beta Updates</span></h4>
+                <div class="card bg-light">
+                  <div class="card-body">
+                    <p class="text-muted small mb-3" data-i18n="admin.beta_desc">
+                      Als beta-tester kun je hier een nog niet uitgebrachte update uit een pull request installeren.
+                    </p>
+                    <div class="mb-3">
+                      <label for="betaPrSelect" class="form-label fw-bold" data-i18n="admin.beta_pr_label">Kies Pull Request:</label>
+                      <select class="form-select" id="betaPrSelect">
+                        <option value="" data-i18n="admin.beta_loading_prs">Laden van pull requests...</option>
+                      </select>
+                    </div>
+                    <div class="mb-3">
+                      <label for="betaCommitSelect" class="form-label fw-bold" data-i18n="admin.beta_commit_label">Kies Commit (nieuwste standaard):</label>
+                      <select class="form-select" id="betaCommitSelect" disabled>
+                        <option value="" data-i18n="admin.beta_loading_commits">Kies eerst een pull request...</option>
+                      </select>
+                    </div>
+                    <div id="betaCommitDetails" class="small alert alert-secondary mb-3" style="display: none;">
+                      <p class="mb-1"><strong data-i18n="admin.selected_commit_sha">Geselecteerde Commit SHA</strong>: <code id="betaSelectedSha"></code></p>
+                      <p class="mb-1"><strong data-i18n="common.author">Auteur</strong>: <span id="betaSelectedAuthor"></span></p>
+                      <p class="mb-1"><strong data-i18n="admin.date">Datum</strong>: <span id="betaSelectedDate"></span></p>
+                      <p class="mb-0"><strong data-i18n="admin.message">Bericht</strong>: <span id="betaSelectedMsg"></span></p>
+                    </div>
+                    <button class="btn btn-success" id="installBetaUpdateBtn" disabled>
+                      <i class="fas fa-download me-1"></i><span data-i18n="admin.beta_install">Beta Update Installeren</span>
+                    </button>
+                    <div class="alert alert-info mt-3 mb-0" id="betaAlert" style="display: none;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mb-5" id="backupSection">
+                <h4><i class="fas fa-database me-2"></i><span data-i18n="admin.backup_section">Back-ups</span></h4>
+                <div class="card bg-light">
+                  <div class="card-body">
+                    <p class="text-muted small mb-3" data-i18n="admin.backup_desc">
+                      Download een volledige back-up van je VulcanoCraft plugin repository systeem, of laad een eerder gemaakte back-up terug in.
+                    </p>
+                    <button class="btn btn-primary mb-3" id="downloadBackupBtn">
+                      <i class="fas fa-file-download me-1"></i><span data-i18n="admin.backup_download">Back-up Downloaden</span>
+                    </button>
+                    <hr>
+                    <label for="backupUploadInput" class="form-label fw-bold" data-i18n="admin.backup_upload_label">Back-up uploaden en laden</label>
+                    <input type="file" class="form-control mb-3" id="backupUploadInput" accept=".json,application/json">
+                    <button class="btn btn-warning" id="loadBackupBtn" disabled>
+                      <i class="fas fa-upload me-1"></i><span data-i18n="admin.backup_upload">Back-up Laden</span>
+                    </button>
+                    <div class="alert alert-info mt-3 mb-0" id="backupAlert" style="display: none;"></div>
                   </div>
                 </div>
               </div>
@@ -253,6 +311,25 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Backup Versiekeuze Modal -->
+    <div class="modal fade" id="backupVersionModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title">
+              <i class="fas fa-question-circle me-2 text-warning"></i><span data-i18n="admin.backup_restore_title">Software-versie herstellen?</span>
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body" id="backupVersionModalBody"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" id="backupKeepVersionBtn" data-i18n="admin.backup_keep_version">Huidige versie behouden</button>
+            <button type="button" class="btn btn-danger" id="backupRestoreVersionBtn" data-i18n="admin.backup_restore_version">Versie uit back-up installeren</button>
           </div>
         </div>
       </div>
