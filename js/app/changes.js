@@ -12,6 +12,9 @@ class ChangesPage {
         this.countBadge = document.getElementById('changesCountBadge');
         this.rangeText = document.getElementById('changesDateRangeText');
         this.actionCounts = document.getElementById('changesActionCounts');
+        this.detailModalEl = document.getElementById('changeDetailModal');
+        this.currentChanges = [];
+        this.detailModal = null;
     }
 
     async init() {
@@ -50,6 +53,12 @@ class ChangesPage {
                 document.querySelectorAll('.quick-date-btn').forEach(b => b.classList.toggle('active', b === btn));
                 this.loadChanges();
             });
+        });
+
+        this.changesContainer.addEventListener('click', (e) => {
+            if (e.target.closest('a') || e.target.closest('button')) return;
+            const card = e.target.closest('.change-card[data-change-idx]');
+            if (card) this.openChangeDetail(parseInt(card.dataset.changeIdx, 10));
         });
     }
 
@@ -94,6 +103,7 @@ class ChangesPage {
     }
 
     renderChanges(changes, startDate, endDate) {
+        this.currentChanges = changes;
         const actionCounts = {};
         changes.forEach(c => {
             const action = c.action || 'update';
@@ -259,11 +269,42 @@ class ChangesPage {
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
+    _getDomain(url) {
+        try {
+            return new URL(url).hostname.replace(/^www\./, '');
+        } catch (err) {
+            return '';
+        }
+    }
+
+    _renderCardIcon(iconUrl, titleText) {
+        const firstLetter = (titleText || 'P')[0].toUpperCase();
+        if (!iconUrl) return `<div class="change-plugin-icon change-plugin-icon-letter">${this._escapeText(firstLetter)}</div>`;
+        return `<img src="${this._escapeAttr(iconUrl)}" alt="" class="change-plugin-icon" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="change-plugin-icon change-plugin-icon-letter" style="display:none;">${this._escapeText(firstLetter)}</div>`;
+    }
+
+    _renderMetaBadge(icon, text) {
+        if (!text) return '';
+        return `<span class="change-meta-badge"><i class="fas ${icon} me-1"></i>${this._escapeText(text)}</span>`;
+    }
+
+    _renderCardMeta(item) {
+        const domain = this._getDomain(item.url || '');
+        const category = (item.plugin_categories && item.plugin_categories.length) ? item.plugin_categories.join(', ') : '';
+        let html = this._renderMetaBadge('fa-user', item.plugin_author);
+        html += this._renderMetaBadge('fa-tags', category);
+        html += this._renderMetaBadge('fa-thumbtack', item.plugin_pinned_version ? `${i18n.t('common.pinned') || 'Gepind'}: ${item.plugin_pinned_version}` : '');
+        if (domain) {
+            html += `<a class="change-meta-badge change-meta-link" href="${this._escapeAttr(item.url)}" target="_blank" rel="noopener"><i class="fas fa-globe me-1"></i>${this._escapeText(domain)}</a>`;
+        }
+        return html;
+    }
+
     _createChangeCard(item, idx = 0) {
         const timeStr = item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
         const title = item.plugin_title || 'Plugin';
         const action = item.action || 'update';
-        const owner = item.owner ? `<small class="change-plugin-owner ms-2"><i class="fas fa-user me-1"></i>${this._escapeText(item.owner)}</small>` : '';
+        const owner = item.owner ? `<small class="change-plugin-owner ms-2"><i class="fas fa-server me-1"></i>${this._escapeText(item.owner)}</small>` : '';
         const actionBadge = this._getChangeActionBadge(action);
         const delay = Math.min(idx * 70, 560);
 
@@ -273,16 +314,20 @@ class ChangesPage {
 
         return `
             <div class="col-md-6 col-lg-4">
-                <div class="card h-100 shadow-sm dark-glass-card change-card change-card-${this._escapeAttr(action)}" style="animation-delay:${delay}ms">
+                <div class="card h-100 shadow-sm dark-glass-card change-card change-card-click change-card-${this._escapeAttr(action)}" data-change-idx="${idx}" style="animation-delay:${delay}ms" title="${this._escapeAttr(i18n.t('changes.click_for_details') || 'Klik voor details')}">
                     <div class="card-header bg-transparent d-flex justify-content-between align-items-center border-bottom border-secondary">
                         <div class="d-flex align-items-center min-w-0 me-2">
-                            <h6 class="card-title change-plugin-title mb-0 text-truncate fw-bold">${this._escapeText(title)}</h6>
-                            ${owner}
+                            ${this._renderCardIcon(item.plugin_icon, title)}
+                            <div class="min-w-0">
+                                <h6 class="card-title change-plugin-title mb-0 text-truncate fw-bold">${this._escapeText(title)}</h6>
+                                ${owner}
+                            </div>
                         </div>
                         ${actionBadge}
                     </div>
                     <div class="card-body">
                         ${bodyHtml}
+                        <div class="change-meta d-flex align-items-center flex-wrap gap-1 mt-2">${this._renderCardMeta(item)}</div>
                     </div>
                     <div class="card-footer bg-transparent d-flex justify-content-between align-items-center border-top border-secondary small">
                         <span class="change-plugin-owner"><i class="far fa-clock me-1 text-info"></i>${timeStr}</span>
@@ -290,6 +335,81 @@ class ChangesPage {
                     </div>
                 </div>
             </div>`;
+    }
+
+    openChangeDetail(idx) {
+        const item = this.currentChanges[idx];
+        if (!item || !this.detailModalEl) return;
+
+        const title = item.plugin_title || 'Plugin';
+        document.getElementById('changeDetailTitle').textContent = title;
+        document.getElementById('changeDetailIcon').innerHTML = this._renderCardIcon(item.plugin_icon, title);
+        document.getElementById('changeDetailMeta').innerHTML = this._renderCardMeta(item);
+        document.getElementById('changeDetailDescription').textContent = item.plugin_description || '';
+        document.getElementById('changeDetailDescription').style.display = item.plugin_description ? '' : 'none';
+        document.getElementById('changeDetailTime').innerHTML = `<i class="far fa-clock me-1 text-info"></i>${this._escapeText(item.date || '')} ${this._escapeText(item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}`;
+        const link = document.getElementById('changeDetailLink');
+        if (item.url) {
+            link.href = item.url;
+            link.style.display = '';
+        } else {
+            link.style.display = 'none';
+        }
+        document.getElementById('changeDetailPanels').innerHTML = this._renderDetailPanels(item);
+
+        if (typeof bootstrap !== 'undefined') {
+            this.detailModal = bootstrap.Modal.getOrCreateInstance(this.detailModalEl);
+            this.detailModal.show();
+        }
+    }
+
+    _renderDetailPanel(side, titleKey, titleFallback, icon, bodyHtml) {
+        return `
+            <div class="col-md-6">
+                <div class="change-panel change-panel-${side}">
+                    <div class="change-panel-title"><i class="fas ${icon} me-1"></i>${i18n.t(titleKey) || titleFallback}</div>
+                    <div class="change-panel-body">${bodyHtml}</div>
+                </div>
+            </div>`;
+    }
+
+    _renderVersionLines(versions, addedSet, removedSet, fallbackHtml = '') {
+        if (!versions.length) return fallbackHtml;
+        return versions.map(v => {
+            if (addedSet && addedSet.has(v)) return `<div class="diff-line diff-line-added"><span class="diff-sign">+</span>${this._escapeText(v)}</div>`;
+            if (removedSet && removedSet.has(v)) return `<div class="diff-line diff-line-removed"><span class="diff-sign">&minus;</span>${this._escapeText(v)}</div>`;
+            return `<div class="diff-line diff-line-context">${this._escapeText(v)}</div>`;
+        }).join('');
+    }
+
+    _renderBeforeAfterPanels(oldHtml, newHtml) {
+        return this._renderDetailPanel('old', 'changes.versions_before', 'Voor', 'fa-clock', oldHtml)
+             + this._renderDetailPanel('new', 'changes.versions_after', 'Na', 'fa-rocket', newHtml);
+    }
+
+    _renderDetailPanels(item) {
+        const action = item.action || 'update';
+        const oldEmpty = `<div class="diff-line diff-line-empty">${this._escapeText(i18n.t('changes.no_previous_state') || 'Geen eerdere staat bekend')}</div>`;
+        const newEmpty = `<div class="diff-line diff-line-empty">${this._escapeText(i18n.t('changes.no_new_state') || 'Niet meer aanwezig')}</div>`;
+
+        if (action === 'version_update') {
+            const { added, removed } = this._diffVersions(item.old_version, item.new_version);
+            const oldHtml = this._renderVersionLines(this._splitVersions(item.old_version), null, new Set(removed), oldEmpty);
+            const newHtml = this._renderVersionLines(this._splitVersions(item.new_version), new Set(added), null, newEmpty);
+            return this._renderBeforeAfterPanels(oldHtml, newHtml);
+        }
+
+        if (action === 'added') {
+            const newHtml = `<div class="diff-line diff-line-added"><span class="diff-sign">+</span>${this._escapeText(item.details || i18n.t('changes.plugin_added') || 'Plugin toegevoegd')}</div>`;
+            return this._renderBeforeAfterPanels(oldEmpty, newHtml);
+        }
+
+        if (action === 'deleted') {
+            const oldHtml = `<div class="diff-line diff-line-removed"><span class="diff-sign">&minus;</span>${this._escapeText(item.details || i18n.t('changes.plugin_deleted') || 'Plugin verwijderd')}</div>`;
+            return this._renderBeforeAfterPanels(oldHtml, newEmpty);
+        }
+
+        return this._renderBeforeAfterPanels(oldEmpty, newEmpty);
     }
 }
 

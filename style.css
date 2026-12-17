@@ -647,6 +647,161 @@ body {
   color: rgba(248, 250, 252, 0.75);
 }
 
+/* Plugin icon on change cards and in the detail modal */
+.change-plugin-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  margin-right: 0.6rem;
+}
+
+.change-plugin-icon-letter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f8fafc;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+
+/* Extra plugin details on the card: author, category, pinned version, website */
+.change-meta-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.85);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+}
+
+a.change-meta-link {
+  text-decoration: none;
+  color: #7dd3fc;
+  border-color: rgba(125, 211, 252, 0.4);
+}
+
+a.change-meta-link:hover {
+  background: rgba(125, 211, 252, 0.15);
+  color: #bae6fd;
+}
+
+/* Clickable change cards */
+.change-card-click {
+  cursor: pointer;
+}
+
+/* Detail modal */
+.change-detail-modal {
+  background: rgba(15, 23, 42, 0.97) !important;
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 18px;
+  color: #f8fafc;
+}
+
+.change-detail-modal .modal-header,
+.change-detail-modal .modal-footer {
+  background: transparent;
+}
+
+.change-detail-description {
+  color: rgba(248, 250, 252, 0.85);
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+/* Side-by-side panels: old state left, new state right */
+.change-panel {
+  height: 100%;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.change-panel-title {
+  padding: 0.6rem 1rem;
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.change-panel-old .change-panel-title {
+  color: #f5b0bb;
+  background: rgba(220, 53, 69, 0.15);
+  border-bottom: 1px solid rgba(220, 53, 69, 0.35);
+}
+
+.change-panel-new .change-panel-title {
+  color: #8ee6bb;
+  background: rgba(25, 135, 84, 0.15);
+  border-bottom: 1px solid rgba(25, 135, 84, 0.35);
+}
+
+.change-panel-body {
+  padding: 0.6rem 0.75rem;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+/* Git-style diff lines */
+.diff-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 6px;
+  font-family: var(--bs-font-monospace);
+  font-size: 0.8rem;
+  margin-bottom: 0.15rem;
+}
+
+.diff-sign {
+  font-weight: 700;
+  width: 0.9rem;
+  flex-shrink: 0;
+  text-align: center;
+}
+
+.diff-line-added {
+  background: rgba(25, 135, 84, 0.22);
+  color: #8ee6bb;
+  border: 1px solid rgba(25, 135, 84, 0.45);
+}
+
+.diff-line-added .diff-sign {
+  color: #4ade80;
+}
+
+.diff-line-removed {
+  background: rgba(220, 53, 69, 0.18);
+  color: #f5b0bb;
+  border: 1px solid rgba(220, 53, 69, 0.4);
+}
+
+.diff-line-removed .diff-sign {
+  color: #f87171;
+}
+
+.diff-line-context {
+  color: rgba(248, 250, 252, 0.55);
+}
+
+.diff-line-empty {
+  color: rgba(248, 250, 252, 0.45);
+  font-style: italic;
+  font-family: inherit;
+}
+
 .change-versions-title {
   color: #f8fafc;
   font-size: 0.85rem;

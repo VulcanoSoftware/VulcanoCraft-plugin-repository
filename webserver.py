@@ -505,6 +505,50 @@ def api_clear_notifications():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+def _load_plugins_by_url(urls):
+    """Laad plugins voor de gegeven urls, gegroepeerd per url.
+
+    Dezelfde plugin-url kan bij meerdere eigenaren (servers) bestaan; daarom
+    een lijst per url, waaruit later de juiste eigenaar gekozen wordt.
+    """
+    if not urls:
+        return {}
+    projection = {
+        "_id": 0, "url": 1, "owner": 1, "icon": 1, "author": 1,
+        "description": 1, "category": 1, "categories": 1, "tags": 1,
+        "loaders": 1, "pinned_version": 1, "pinned_entries": 1,
+    }
+    grouped = {}
+    for plugin in db.plugins.find({"url": {"$in": list(urls)}}, projection):
+        grouped.setdefault(plugin.get("url") or "", []).append(plugin)
+    return grouped
+
+
+def _pick_plugin_for_change(change, candidates):
+    """Kies de plugin-entry die bij de eigenaar van de wijziging hoort"""
+    owner = change.get("owner")
+    for candidate in candidates:
+        if candidate.get("owner") == owner:
+            return candidate
+    return candidates[0] if candidates else None
+
+
+def _enrich_change_with_plugin(change, plugin_map):
+    """Vul een wijziging aan met plugin-details voor de kaarten en detailweergave"""
+    candidates = plugin_map.get(change.get("url") or "", [])
+    plugin = _pick_plugin_for_change(change, candidates)
+    if not plugin:
+        return
+    change["plugin_icon"] = plugin.get("icon") or ""
+    change["plugin_author"] = plugin.get("author") or ""
+    change["plugin_description"] = plugin.get("description") or ""
+    change["plugin_categories"] = sorted(extract_plugin_categories(plugin))
+    change["plugin_loaders"] = plugin.get("loaders") or []
+    change["plugin_pinned_version"] = get_effective_pinned_version(
+        plugin, change.get("category") or None
+    ) or ""
+
+
 @app.route('/api/changes', methods=['GET'])
 def api_get_changes():
     """API endpoint om wijzigingen tussen 2 datums op te halen"""
@@ -521,6 +565,9 @@ def api_get_changes():
             query['date'] = {'$lte': end_date}
 
         changes = list(db.plugin_changes.find(query, {"_id": 0}).sort("timestamp", -1).limit(200))
+        plugin_map = _load_plugins_by_url({c.get("url") for c in changes if c.get("url")})
+        for change in changes:
+            _enrich_change_with_plugin(change, plugin_map)
         return jsonify({'changes': changes})
     except Exception as e:
         return jsonify({'error': str(e)}), 500

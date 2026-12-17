@@ -349,5 +349,11 @@
   "changes.versions_removed": "verwijderd",
   "changes.versions_unchanged": "Ondersteunde versies ongewijzigd",
   "changes.versions_before": "Voor",
-  "changes.versions_after": "Na"
+  "changes.versions_after": "Na",
+  "changes.click_for_details": "Klik voor uitgebreide weergave",
+  "changes.plugin_website": "Plugin website",
+  "changes.no_previous_state": "Geen eerdere staat bekend",
+  "changes.no_new_state": "Niet meer aanwezig",
+  "changes.plugin_added": "Plugin toegevoegd",
+  "changes.plugin_deleted": "Plugin verwijderd"
 }
