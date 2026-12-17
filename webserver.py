@@ -10,6 +10,7 @@ import secrets
 import threading
 import time
 import shutil
+import re
 import requests
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHashError
@@ -17,7 +18,6 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from pymongo import MongoClient
 from bson.json_util import dumps as bson_dumps, loads as bson_loads
-import re
 
 app = Flask(__name__)
 
@@ -1325,6 +1325,85 @@ def admin_check_update():
     except Exception as e:
         return jsonify({'error': f'Fout bij controleren van updates: {str(e)}'}), 500
 
+def _git_fetch_or_error(cmd, beta_commit):
+    """Voer een git fetch uit; probeer bij een commit-direct-fetch als main faalt."""
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if result.returncode == 0:
+        return None
+    # Een commit is mogelijk niet bereikbaar via main; probeer direct op SHA te fetchen.
+    if beta_commit and cmd[2] == 'main':
+        direct = subprocess.run(['git', 'fetch', 'origin', beta_commit], capture_output=True, text=True, timeout=60)
+        if direct.returncode == 0:
+            return None
+    return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
+
+
+def _run_git_update(beta_commit=None, beta_pr=None):
+    """Voer de git stappen uit voor een update of beta-install; geeft (foutmelding, output) terug."""
+    git_cmds = [
+        ['git', 'stash'],
+        ['git', 'fetch', 'origin', 'main'],
+    ]
+    if beta_pr:
+        git_cmds.append(['git', 'fetch', 'origin', f'pull/{beta_pr}/head'])
+
+    if beta_commit:
+        git_cmds.extend([
+            ['git', 'checkout', '-B', 'main', beta_commit],
+            ['git', 'reset', '--hard', beta_commit]
+        ])
+    else:
+        git_cmds.extend([
+            ['git', 'checkout', '-B', 'main', 'origin/main'],
+            ['git', 'reset', '--hard', 'origin/main']
+        ])
+
+    last_output = ""
+    for cmd in git_cmds:
+        if cmd[1] == 'fetch':
+            error = _git_fetch_or_error(cmd, beta_commit)
+            if error:
+                return error, ""
+            continue
+
+        if beta_commit and cmd[1] == 'checkout':
+            valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'], capture_output=True, text=True)
+            if valid_res.returncode != 0:
+                return f'Ongeldige beta commit SHA: {beta_commit}', ""
+            beta_commit = valid_res.stdout.strip()
+            cmd = ['git', 'checkout', '-B', 'main', beta_commit]
+
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if result.returncode != 0:
+            return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}', ""
+        last_output = result.stdout
+    return None, last_output
+
+
+def _pip_install_requirements(context=''):
+    """Installeer of update Python dependencies in requirements.txt."""
+    try:
+        pip_res = subprocess.run(
+            [sys.executable, '-m', 'pip', 'install', '-r', 'requirements.txt'],
+            capture_output=True,
+            text=True,
+            timeout=120
+        )
+        if pip_res.returncode != 0:
+            print(f"Waarschuwing bij pip install{context}: {pip_res.stderr or pip_res.stdout}")
+    except Exception as e:
+        print(f"Fout bij installeren van dependencies{context}: {e}")
+
+
+def _restart_server_soon():
+    """Herstart de server na korte vertraging zodat het antwoord nog verstuurd wordt."""
+    def restart_server():
+        time.sleep(1)
+        os._exit(0)
+
+    threading.Thread(target=restart_server, daemon=True).start()
+
+
 @app.route('/admin/update/apply', methods=['POST'])
 @require_admin
 def admin_apply_update():
@@ -1338,74 +1417,18 @@ def admin_apply_update():
         except (TypeError, ValueError):
             beta_pr = None
 
-        git_cmds = [
-            ['git', 'stash'],
-            ['git', 'fetch', 'origin', 'main'],
-        ]
-        if beta_pr:
-            git_cmds.append(['git', 'fetch', 'origin', f'pull/{beta_pr}/head'])
-
-        if beta_commit:
-            git_cmds.extend([
-                ['git', 'checkout', '-B', 'main', beta_commit],
-                ['git', 'reset', '--hard', beta_commit]
-            ])
-        else:
-            git_cmds.extend([
-                ['git', 'checkout', '-B', 'main', 'origin/main'],
-                ['git', 'reset', '--hard', 'origin/main']
-            ])
-
-        last_output = ""
         try:
-            for cmd in git_cmds:
-                if cmd[1] == 'fetch':
-                    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-                    if result.returncode != 0:
-                        # Een commit is mogelijk niet bereikbaar via main; probeer direct op SHA te fetchen.
-                        if beta_commit and cmd[2] == 'main':
-                            direct = subprocess.run(['git', 'fetch', 'origin', beta_commit], capture_output=True, text=True, timeout=60)
-                            if direct.returncode != 0:
-                                return jsonify({
-                                    'error': f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
-                                }), 500
-                        else:
-                            return jsonify({
-                                'error': f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
-                            }), 500
-                    continue
-
-                if beta_commit and cmd[1] == 'checkout':
-                    valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'], capture_output=True, text=True)
-                    if valid_res.returncode != 0:
-                        return jsonify({'error': f'Ongeldige beta commit SHA: {beta_commit}'}), 400
-                    beta_commit = valid_res.stdout.strip()
-                    cmd = ['git', 'checkout', '-B', 'main', beta_commit]
-
-                result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-                if result.returncode != 0:
-                    return jsonify({
-                        'error': f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
-                    }), 500
-                last_output = result.stdout
+            error, last_output = _run_git_update(beta_commit=beta_commit, beta_pr=beta_pr)
         except FileNotFoundError:
             return jsonify({
                 'error': 'Git is niet geïnstalleerd op de server of container.'
             }), 500
 
-        # Installeer of update Python dependencies in requirements.txt
-        try:
-            pip_res = subprocess.run(
-                [sys.executable, '-m', 'pip', 'install', '-r', 'requirements.txt'],
-                capture_output=True,
-                text=True,
-                timeout=120
-            )
-            if pip_res.returncode != 0:
-                print(f"Waarschuwing bij pip install: {pip_res.stderr or pip_res.stdout}")
-        except Exception as e:
-            print(f"Fout bij installeren van dependencies: {e}")
+        if error:
+            status = 400 if error.startswith('Ongeldige') else 500
+            return jsonify({'error': error}), status
 
+        _pip_install_requirements()
         run_migrations()
 
         # Controleer de optionele vlag ?sync_to_host=true (via query arg of JSON body)
@@ -1417,11 +1440,7 @@ def admin_apply_update():
         if sync_to_host:
             synced_to_host = sync_files_to_host()
 
-        def restart_server():
-            time.sleep(1)
-            os._exit(0)
-
-        threading.Thread(target=restart_server, daemon=True).start()
+        _restart_server_soon()
 
         return jsonify({
             'success': True,
@@ -1644,38 +1663,71 @@ def admin_backup_download():
         return jsonify({'error': f'Fout bij maken van back-up: {str(e)}'}), 500
 
 
+def _restore_backup_collections(collections):
+    """Herstel alle collecties uit een back-up; geeft een dict met aantallen terug."""
+    restored = {}
+    for name, docs in collections.items():
+        if not isinstance(name, str) or not re.match(r'^[A-Za-z0-9_]+$', name):
+            continue
+        if not isinstance(docs, list):
+            continue
+        db[name].delete_many({})
+        if docs:
+            db[name].insert_many(docs)
+        restored[name] = len(docs)
+    return restored
+
+
+def _restore_backup_version(backup_commit):
+    """Herstel de software-versie naar de commit uit een back-up; geeft (gelukt, commit) terug."""
+    try:
+        fetch_res = subprocess.run(['git', 'fetch', 'origin', backup_commit], capture_output=True, text=True, timeout=60)
+        if fetch_res.returncode != 0:
+            subprocess.run(['git', 'fetch', 'origin', 'main'], capture_output=True, text=True, timeout=60)
+
+        valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{backup_commit}^{{commit}}'], capture_output=True, text=True)
+        if valid_res.returncode != 0:
+            return False, backup_commit
+
+        full_commit_sha = valid_res.stdout.strip()
+        checkout_res = subprocess.run(['git', 'checkout', '-B', 'main', full_commit_sha], capture_output=True, text=True, timeout=60)
+        reset_res = subprocess.run(['git', 'reset', '--hard', full_commit_sha], capture_output=True, text=True, timeout=60)
+        if checkout_res.returncode != 0 or reset_res.returncode != 0:
+            return False, backup_commit
+
+        _pip_install_requirements(' tijdens backup herstel')
+        run_migrations()
+        return True, full_commit_sha
+    except FileNotFoundError:
+        return False, backup_commit
+
+
+def _parse_backup_payload(file):
+    """Valideer en parse een geüpload back-upbestand; geeft (payload, foutmelding) terug."""
+    if file is None:
+        return None, 'Geen back-upbestand ontvangen.'
+    try:
+        payload = bson_loads(file.read())
+    except Exception:
+        return None, 'Ongeldig back-upbestand (kon niet worden gelezen).'
+    if not isinstance(payload, dict) or payload.get('type') != 'vulcanocraft_backup':
+        return None, 'Ongeldig back-upbestand (geen VulcanoCraft back-up).'
+    if not isinstance(payload.get('collections'), dict):
+        return None, 'Ongeldig back-upbestand (geen collecties gevonden).'
+    return payload, None
+
+
 @app.route('/admin/backup/upload', methods=['POST'])
 @require_admin
 def admin_backup_upload():
     """Laad een geüploade back-up: herstel alle collecties en optioneel de software-versie."""
     try:
-        file = request.files.get('backup_file')
-        if file is None:
-            return jsonify({'error': 'Geen back-upbestand ontvangen.'}), 400
+        payload, parse_error = _parse_backup_payload(request.files.get('backup_file'))
+        if parse_error:
+            return jsonify({'error': parse_error}), 400
 
         try:
-            payload = bson_loads(file.read())
-        except Exception:
-            return jsonify({'error': 'Ongeldig back-upbestand (kon niet worden gelezen).'}), 400
-
-        if not isinstance(payload, dict) or payload.get('type') != 'vulcanocraft_backup':
-            return jsonify({'error': 'Ongeldig back-upbestand (geen VulcanoCraft back-up).'}), 400
-
-        collections = payload.get('collections')
-        if not isinstance(collections, dict):
-            return jsonify({'error': 'Ongeldig back-upbestand (geen collecties gevonden).'}), 400
-
-        restored = {}
-        try:
-            for name, docs in collections.items():
-                if not isinstance(name, str) or not re.match(r'^[A-Za-z0-9_]+$', name):
-                    continue
-                if not isinstance(docs, list):
-                    continue
-                db[name].delete_many({})
-                if docs:
-                    db[name].insert_many(docs)
-                restored[name] = len(docs)
+            restored = _restore_backup_collections(payload['collections'])
         except Exception as e:
             return jsonify({'error': f'Fout bij herstellen van de database: {str(e)}'}), 500
 
@@ -1690,37 +1742,10 @@ def admin_backup_upload():
             backup_version = payload.get('software_version') or {}
             backup_commit = str(backup_version.get('commit', '') or '').strip()
             if backup_commit:
-                try:
-                    fetch_res = subprocess.run(['git', 'fetch', 'origin', backup_commit], capture_output=True, text=True, timeout=60)
-                    if fetch_res.returncode != 0:
-                        fetch_res = subprocess.run(['git', 'fetch', 'origin', 'main'], capture_output=True, text=True, timeout=60)
-
-                    valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{backup_commit}^{{commit}}'], capture_output=True, text=True)
-                    if valid_res.returncode == 0:
-                        full_commit_sha = valid_res.stdout.strip()
-                        checkout_res = subprocess.run(['git', 'checkout', '-B', 'main', full_commit_sha], capture_output=True, text=True, timeout=60)
-                        reset_res = subprocess.run(['git', 'reset', '--hard', full_commit_sha], capture_output=True, text=True, timeout=60)
-                        if checkout_res.returncode == 0 and reset_res.returncode == 0:
-                            version_restored = True
-                            try:
-                                pip_res = subprocess.run(
-                                    [sys.executable, '-m', 'pip', 'install', '-r', 'requirements.txt'],
-                                    capture_output=True, text=True, timeout=120
-                                )
-                                if pip_res.returncode != 0:
-                                    print(f"Waarschuwing bij pip install tijdens backup herstel: {pip_res.stderr or pip_res.stdout}")
-                            except Exception as e:
-                                print(f"Fout bij installeren van dependencies tijdens backup herstel: {e}")
-                            run_migrations()
-                            backup_commit = full_commit_sha
-                except FileNotFoundError:
-                    pass
+                version_restored, backup_commit = _restore_backup_version(backup_commit)
 
         if version_restored:
-            def restart_server():
-                time.sleep(1)
-                os._exit(0)
-            threading.Thread(target=restart_server, daemon=True).start()
+            _restart_server_soon()
 
         return jsonify({
             'success': True,
