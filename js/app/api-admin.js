@@ -118,6 +118,46 @@ class ApiAdmin {
             body: JSON.stringify({ commit, sync_to_host: syncToHost }),
         });
     }
+
+    getBetaPrs() {
+        return this._fetch('/admin/beta/prs');
+    }
+
+    getBetaPrCommits(pr) {
+        return this._fetch(`/admin/beta/prs/${pr}/commits`);
+    }
+
+    applyBetaUpdate(pr, commit, syncToHost = false) {
+        return this._fetch('/admin/update/apply', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pr, commit, sync_to_host: syncToHost }),
+        });
+    }
+
+    downloadBackup() {
+        window.location.href = '/admin/backup/download';
+    }
+
+    async uploadBackup(file, restoreVersion = false) {
+        const form = new FormData();
+        form.append('backup_file', file);
+        form.append('restore_version', restoreVersion ? 'true' : 'false');
+        try {
+            const response = await fetch('/admin/backup/upload', {
+                method: 'POST',
+                body: form,
+            });
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({ error: `Server responded with status: ${response.status}` }));
+                throw new Error(errorData.error || `Server responded with status: ${response.status}`);
+            }
+            return response.json();
+        } catch (error) {
+            console.error('Fetch error for /admin/backup/upload:', error);
+            throw error;
+        }
+    }
 }
 
 export default new ApiAdmin();

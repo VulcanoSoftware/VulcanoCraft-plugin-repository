@@ -12,6 +12,7 @@ class AdminPage {
         this.logoutBtn = this.adminPanel ? this.adminPanel.querySelector('button') : null;
         this.adminLogoutBtn = document.getElementById('adminLogoutBtn');
         this.registrationToggle = document.getElementById('registrationToggle');
+        this.betaTesterToggle = document.getElementById('betaTesterToggle');
         this.retentionDaysInput = document.getElementById('retentionDaysInput');
         this.saveRetentionDaysBtn = document.getElementById('saveRetentionDaysBtn');
         this.usersGrid = document.getElementById('usersGrid');
@@ -27,6 +28,25 @@ class AdminPage {
         this.updateDetails = document.getElementById('updateDetails');
         this.updateAlert = document.getElementById('updateAlert');
         this.softwareUpdateSection = document.getElementById('softwareUpdateSection');
+
+        this.betaUpdatesSection = document.getElementById('betaUpdatesSection');
+        this.betaPrSelect = document.getElementById('betaPrSelect');
+        this.betaCommitSelect = document.getElementById('betaCommitSelect');
+        this.betaCommitDetails = document.getElementById('betaCommitDetails');
+        this.betaSelectedSha = document.getElementById('betaSelectedSha');
+        this.betaSelectedAuthor = document.getElementById('betaSelectedAuthor');
+        this.betaSelectedDate = document.getElementById('betaSelectedDate');
+        this.betaSelectedMsg = document.getElementById('betaSelectedMsg');
+        this.installBetaUpdateBtn = document.getElementById('installBetaUpdateBtn');
+        this.betaAlert = document.getElementById('betaAlert');
+
+        this.backupSection = document.getElementById('backupSection');
+        this.downloadBackupBtn = document.getElementById('downloadBackupBtn');
+        this.backupUploadInput = document.getElementById('backupUploadInput');
+        this.loadBackupBtn = document.getElementById('loadBackupBtn');
+        this.backupAlert = document.getElementById('backupAlert');
+        this.backupVersionModalEl = document.getElementById('backupVersionModal');
+        this.backupVersionModalBody = document.getElementById('backupVersionModalBody');
 
         this.rollbackSection = document.getElementById('rollbackSection');
         this.rollbackCommitSelect = document.getElementById('rollbackCommitSelect');
@@ -52,6 +72,7 @@ class AdminPage {
         this.currentRole = null;
         this.pluginsCache = [];
         this.categoriesCache = [];
+        this.betaCommits = [];
     }
 
     async init() {
@@ -100,6 +121,29 @@ class AdminPage {
         }
         if (this.registrationToggle) {
             this.registrationToggle.addEventListener('change', (e) => this._handleRegistrationToggle(e));
+        }
+        if (this.betaTesterToggle) {
+            this.betaTesterToggle.addEventListener('change', (e) => this._handleBetaTesterToggle(e));
+        }
+        if (this.betaPrSelect) {
+            this.betaPrSelect.addEventListener('change', () => this._handleBetaPrChange());
+        }
+        if (this.betaCommitSelect) {
+            this.betaCommitSelect.addEventListener('change', () => this._handleBetaCommitChange());
+        }
+        if (this.installBetaUpdateBtn) {
+            this.installBetaUpdateBtn.addEventListener('click', () => this._handleInstallBetaUpdate());
+        }
+        if (this.downloadBackupBtn) {
+            this.downloadBackupBtn.addEventListener('click', () => this._handleDownloadBackup());
+        }
+        if (this.backupUploadInput) {
+            this.backupUploadInput.addEventListener('change', () => {
+                if (this.loadBackupBtn) this.loadBackupBtn.disabled = !this.backupUploadInput.files.length;
+            });
+        }
+        if (this.loadBackupBtn) {
+            this.loadBackupBtn.addEventListener('click', () => this._handleLoadBackup());
         }
         if (this.saveRetentionDaysBtn) {
             this.saveRetentionDaysBtn.addEventListener('click', () => this._handleSaveRetentionDays());
@@ -243,6 +287,282 @@ class AdminPage {
         } catch (error) {
             await showAlertModal(i18n.t('admin.save_settings_error'), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
             e.target.checked = !enabled;
+        }
+    }
+
+    async _handleBetaTesterToggle(e) {
+        const enabled = e.target.checked;
+        try {
+            await ApiAdmin.updateSettings({ beta_tester_enabled: enabled });
+            this._updateBetaSectionVisibility(enabled);
+        } catch (error) {
+            await showAlertModal(i18n.t('admin.save_settings_error'), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
+            e.target.checked = !enabled;
+        }
+    }
+
+    _updateBetaSectionVisibility(enabled) {
+        if (!this.betaUpdatesSection) return;
+        const visible = enabled && this.currentRole === 'admin';
+        this.betaUpdatesSection.style.display = visible ? 'block' : 'none';
+        if (visible && this.betaPrSelect && !this.betaPrSelect.dataset.loaded) {
+            this._loadBetaPrs();
+        }
+    }
+
+    async _loadBetaPrs() {
+        if (!this.betaPrSelect) return;
+        this.betaPrSelect.dataset.loaded = 'true';
+        this.betaPrSelect.disabled = true;
+        this.betaPrSelect.innerHTML = `<option value="">${i18n.t('admin.beta_loading_prs')}</option>`;
+
+        try {
+            const data = await ApiAdmin.getBetaPrs();
+            const prs = data.prs || [];
+            this.betaPrSelect.innerHTML = '';
+
+            if (prs.length === 0) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = i18n.t('admin.beta_no_prs');
+                this.betaPrSelect.appendChild(opt);
+                this.betaPrSelect.disabled = true;
+                this._resetBetaCommits();
+                return;
+            }
+
+            const langLocale = i18n.lang === 'en' ? 'en-US' : 'nl-NL';
+            prs.forEach(pr => {
+                const opt = document.createElement('option');
+                opt.value = pr.number;
+                const dateStr = pr.updated_at ? new Date(pr.updated_at).toLocaleDateString(langLocale) : '';
+                opt.textContent = `#${pr.number} - ${pr.title} (${pr.user || i18n.t('common.unknown')}${dateStr ? `, ${dateStr}` : ''})`;
+                this.betaPrSelect.appendChild(opt);
+            });
+            this.betaPrSelect.disabled = false;
+            this._handleBetaPrChange();
+        } catch (error) {
+            this.betaPrSelect.innerHTML = '';
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = `${i18n.t('admin.beta_failed')}: ${error.message}`;
+            this.betaPrSelect.appendChild(opt);
+            this.betaPrSelect.disabled = true;
+            this._resetBetaCommits();
+        }
+    }
+
+    _resetBetaCommits() {
+        if (!this.betaCommitSelect) return;
+        this.betaCommits = [];
+        this.betaCommitSelect.innerHTML = `<option value="">${i18n.t('admin.beta_loading_commits')}</option>`;
+        this.betaCommitSelect.disabled = true;
+        if (this.betaCommitDetails) this.betaCommitDetails.style.display = 'none';
+        if (this.installBetaUpdateBtn) this.installBetaUpdateBtn.disabled = true;
+    }
+
+    async _handleBetaPrChange() {
+        if (!this.betaPrSelect || !this.betaPrSelect.value) {
+            this._resetBetaCommits();
+            return;
+        }
+        this.betaCommitSelect.disabled = true;
+        this.betaCommitSelect.innerHTML = `<option value="">${i18n.t('admin.beta_loading_commits')}</option>`;
+        if (this.betaCommitDetails) this.betaCommitDetails.style.display = 'none';
+        if (this.installBetaUpdateBtn) this.installBetaUpdateBtn.disabled = true;
+
+        try {
+            const data = await ApiAdmin.getBetaPrCommits(this.betaPrSelect.value);
+            this.betaCommits = data.commits || [];
+            this.betaCommitSelect.innerHTML = '';
+
+            if (this.betaCommits.length === 0) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = i18n.t('admin.beta_no_commits');
+                this.betaCommitSelect.appendChild(opt);
+                return;
+            }
+
+            const langLocale = i18n.lang === 'en' ? 'en-US' : 'nl-NL';
+            this.betaCommits.forEach((c, index) => {
+                const opt = document.createElement('option');
+                opt.value = c.sha;
+                let label = `[${c.sha.slice(0, 7)}] ${c.message}`;
+                if (index === 0) {
+                    label += ` - (${i18n.t('admin.beta_latest')})`;
+                }
+                if (c.date) {
+                    label += ` (${new Date(c.date).toLocaleString(langLocale)})`;
+                }
+                opt.textContent = label;
+                this.betaCommitSelect.appendChild(opt);
+            });
+            this.betaCommitSelect.selectedIndex = 0;
+            this.betaCommitSelect.disabled = false;
+            this._handleBetaCommitChange();
+        } catch (error) {
+            this.betaCommitSelect.innerHTML = '';
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = `${i18n.t('admin.beta_failed')}: ${error.message}`;
+            this.betaCommitSelect.appendChild(opt);
+        }
+    }
+
+    _handleBetaCommitChange() {
+        if (!this.betaCommitSelect) return;
+        const selectedSha = this.betaCommitSelect.value;
+        const item = this.betaCommits.find(c => c.sha === selectedSha);
+        const langLocale = i18n.lang === 'en' ? 'en-US' : 'nl-NL';
+
+        if (item) {
+            if (this.betaCommitDetails) this.betaCommitDetails.style.display = 'block';
+            if (this.betaSelectedSha) this.betaSelectedSha.textContent = item.sha;
+            if (this.betaSelectedAuthor) this.betaSelectedAuthor.textContent = item.author || '-';
+            if (this.betaSelectedDate) this.betaSelectedDate.textContent = item.date ? new Date(item.date).toLocaleString(langLocale) : '-';
+            if (this.betaSelectedMsg) this.betaSelectedMsg.textContent = item.message || '-';
+            if (this.installBetaUpdateBtn) this.installBetaUpdateBtn.disabled = false;
+        } else {
+            if (this.betaCommitDetails) this.betaCommitDetails.style.display = 'none';
+            if (this.installBetaUpdateBtn) this.installBetaUpdateBtn.disabled = true;
+        }
+    }
+
+    async _handleInstallBetaUpdate() {
+        const pr = this.betaPrSelect ? this.betaPrSelect.value : '';
+        const commit = this.betaCommitSelect ? this.betaCommitSelect.value : '';
+        if (!pr || !commit) {
+            await showAlertModal(i18n.t('admin.beta_no_selection'), i18n.t('warning.title'), 'fas fa-exclamation-circle text-warning');
+            return;
+        }
+
+        const confirmed = await showConfirmModal({
+            title: i18n.t('admin.beta_install_title'),
+            message: i18n.t('admin.beta_install_confirm', { pr, commit: commit.slice(0, 7) }),
+            confirmText: i18n.t('admin.beta_install'),
+            confirmClass: 'btn-success',
+            iconClass: 'fas fa-download text-success'
+        });
+
+        if (!confirmed) return;
+
+        this.installBetaUpdateBtn.disabled = true;
+        this.installBetaUpdateBtn.innerHTML = `<i class="fas fa-spinner fa-spin me-1"></i>${i18n.t('admin.updating')}`;
+        this.betaAlert.style.display = 'none';
+
+        try {
+            const data = await ApiAdmin.applyBetaUpdate(pr, commit);
+            this.betaAlert.className = 'alert alert-success mt-3 mb-0';
+            this.betaAlert.textContent = `${data.message || i18n.t('admin.update_success')} ${i18n.t('admin.reloading_in_5s')}`;
+            this.betaAlert.style.display = 'block';
+
+            setTimeout(() => {
+                window.location.reload();
+            }, 5000);
+        } catch (error) {
+            this.betaAlert.className = 'alert alert-danger mt-3 mb-0';
+            this.betaAlert.textContent = `${i18n.t('admin.update_failed')}: ${error.message}`;
+            this.betaAlert.style.display = 'block';
+            this.installBetaUpdateBtn.disabled = false;
+            this.installBetaUpdateBtn.innerHTML = `<i class="fas fa-download me-1"></i>${i18n.t('admin.beta_install')}`;
+        }
+    }
+
+    _handleDownloadBackup() {
+        if (!ApiAdmin.downloadBackup) return;
+        ApiAdmin.downloadBackup();
+    }
+
+    _showBackupVersionModal(fileName, commitInfo) {
+        return new Promise((resolve) => {
+            if (!this.backupVersionModalEl) {
+                resolve('keep');
+                return;
+            }
+            const versionLine = commitInfo && commitInfo.short
+                ? `<div class="alert alert-secondary mt-3 mb-0"><strong>${i18n.t('admin.backup_version_from')}</strong>: <code>${commitInfo.short}</code> - ${commitInfo.message || ''}</div>`
+                : '';
+            if (this.backupVersionModalBody) {
+                this.backupVersionModalBody.innerHTML = `
+                    <p class="mb-2">${i18n.t('admin.backup_restore_question', { file: fileName })}</p>
+                    ${versionLine}`;
+            }
+
+            const modal = bootstrap.Modal.getOrCreateInstance(this.backupVersionModalEl);
+            const keepBtn = document.getElementById('backupKeepVersionBtn');
+            const restoreBtn = document.getElementById('backupRestoreVersionBtn');
+
+            let choice = 'keep';
+            const handleKeep = () => { choice = 'keep'; modal.hide(); };
+            const handleRestore = () => { choice = 'restore'; modal.hide(); };
+            const onHide = () => {
+                if (keepBtn) keepBtn.removeEventListener('click', handleKeep);
+                if (restoreBtn) restoreBtn.removeEventListener('click', handleRestore);
+                this.backupVersionModalEl.removeEventListener('hidden.bs.modal', onHide);
+                resolve(choice);
+            };
+
+            if (keepBtn) keepBtn.addEventListener('click', handleKeep);
+            if (restoreBtn) restoreBtn.addEventListener('click', handleRestore);
+            this.backupVersionModalEl.addEventListener('hidden.bs.modal', onHide);
+            modal.show();
+        });
+    }
+
+    async _readBackupVersion(file) {
+        try {
+            const text = await file.text();
+            const payload = JSON.parse(text);
+            if (payload && payload.type === 'vulcanocraft_backup') {
+                return payload.software_version || {};
+            }
+        } catch (err) {
+            return { invalid: true };
+        }
+        return { invalid: true };
+    }
+
+    async _handleLoadBackup() {
+        if (!this.backupUploadInput || !this.backupUploadInput.files.length) {
+            await showAlertModal(i18n.t('admin.backup_no_file'), i18n.t('warning.title'), 'fas fa-exclamation-circle text-warning');
+            return;
+        }
+        const file = this.backupUploadInput.files[0];
+
+        const backupVersion = await this._readBackupVersion(file);
+        if (backupVersion.invalid) {
+            await showAlertModal(i18n.t('admin.backup_invalid_file'), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
+            return;
+        }
+
+        const choice = await this._showBackupVersionModal(file.name, backupVersion);
+        const restoreVersion = choice === 'restore';
+
+        this.loadBackupBtn.disabled = true;
+        this.loadBackupBtn.innerHTML = `<i class="fas fa-spinner fa-spin me-1"></i>${i18n.t('admin.backup_restoring')}`;
+        this.backupAlert.style.display = 'none';
+
+        try {
+            const data = await ApiAdmin.uploadBackup(file, restoreVersion);
+            const collections = Object.keys(data.restored_collections || {}).length;
+            let message = i18n.t('admin.backup_success', { collections });
+            if (data.version_restored) {
+                message += ` ${i18n.t('admin.backup_version_restored', { commit: data.restored_commit || '' })}`;
+            }
+            this.backupAlert.className = 'alert alert-success mt-3 mb-0';
+            this.backupAlert.textContent = `${message} ${i18n.t('admin.reloading_in_5s')}`;
+            this.backupAlert.style.display = 'block';
+
+            setTimeout(() => {
+                window.location.reload();
+            }, 5000);
+        } catch (error) {
+            this.backupAlert.className = 'alert alert-danger mt-3 mb-0';
+            this.backupAlert.textContent = `${i18n.t('admin.backup_failed')}: ${error.message}`;
+            this.backupAlert.style.display = 'block';
+            this.loadBackupBtn.disabled = false;
+            this.loadBackupBtn.innerHTML = `<i class="fas fa-upload me-1"></i>${i18n.t('admin.backup_upload')}`;
         }
     }
 
@@ -615,6 +935,9 @@ class AdminPage {
         if (this.rollbackSection) {
             this.rollbackSection.style.display = (this.currentRole === 'admin') ? 'block' : 'none';
         }
+        if (this.backupSection) {
+            this.backupSection.style.display = (this.currentRole === 'admin') ? 'block' : 'none';
+        }
 
         this._loadAllData();
         if (this.currentRole === 'admin') {
@@ -634,6 +957,10 @@ class AdminPage {
         this.registrationToggle.checked = data.registration_enabled;
         if (this.retentionDaysInput && data.retention_days !== undefined) {
             this.retentionDaysInput.value = data.retention_days;
+        }
+        if (this.betaTesterToggle) {
+            this.betaTesterToggle.checked = Boolean(data.beta_tester_enabled);
+            this._updateBetaSectionVisibility(Boolean(data.beta_tester_enabled));
         }
     }
 

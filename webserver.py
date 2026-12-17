@@ -16,6 +16,8 @@ from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHas
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from pymongo import MongoClient
+from bson.json_util import dumps as bson_dumps, loads as bson_loads
+import re
 
 app = Flask(__name__)
 
@@ -412,10 +414,11 @@ def load_settings():
             doc.pop("_id", None)
             doc.setdefault('registration_enabled', True)
             doc.setdefault('retention_days', 30)
+            doc.setdefault('beta_tester_enabled', False)
             return doc
-        return {'registration_enabled': True, 'retention_days': 30}
+        return {'registration_enabled': True, 'retention_days': 30, 'beta_tester_enabled': False}
     except Exception:
-        return {'registration_enabled': True, 'retention_days': 30}
+        return {'registration_enabled': True, 'retention_days': 30, 'beta_tester_enabled': False}
     
 def save_settings(settings):
     """Sla instellingen op"""
@@ -1325,23 +1328,61 @@ def admin_check_update():
 @app.route('/admin/update/apply', methods=['POST'])
 @require_admin
 def admin_apply_update():
-    """Download en pas de nieuwste update van GitHub main branch toe."""
+    """Download en pas de nieuwste update van GitHub main branch toe, of een specifieke beta-commit uit een PR."""
     try:
+        req_data = request.get_json(silent=True) or {}
+        beta_commit = str(req_data.get('commit', '') or '').strip()
+        beta_pr_raw = req_data.get('pr', '')
+        try:
+            beta_pr = int(beta_pr_raw)
+        except (TypeError, ValueError):
+            beta_pr = None
+
         git_cmds = [
             ['git', 'stash'],
             ['git', 'fetch', 'origin', 'main'],
-            ['git', 'checkout', '-B', 'main', 'origin/main'],
-            ['git', 'reset', '--hard', 'origin/main']
         ]
+        if beta_pr:
+            git_cmds.append(['git', 'fetch', 'origin', f'pull/{beta_pr}/head'])
+
+        if beta_commit:
+            git_cmds.extend([
+                ['git', 'checkout', '-B', 'main', beta_commit],
+                ['git', 'reset', '--hard', beta_commit]
+            ])
+        else:
+            git_cmds.extend([
+                ['git', 'checkout', '-B', 'main', 'origin/main'],
+                ['git', 'reset', '--hard', 'origin/main']
+            ])
+
         last_output = ""
         try:
             for cmd in git_cmds:
-                result = subprocess.run(
-                    cmd,
-                    capture_output=True,
-                    text=True,
-                    timeout=60
-                )
+                if cmd[1] == 'fetch':
+                    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+                    if result.returncode != 0:
+                        # Een commit is mogelijk niet bereikbaar via main; probeer direct op SHA te fetchen.
+                        if beta_commit and cmd[2] == 'main':
+                            direct = subprocess.run(['git', 'fetch', 'origin', beta_commit], capture_output=True, text=True, timeout=60)
+                            if direct.returncode != 0:
+                                return jsonify({
+                                    'error': f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
+                                }), 500
+                        else:
+                            return jsonify({
+                                'error': f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
+                            }), 500
+                    continue
+
+                if beta_commit and cmd[1] == 'checkout':
+                    valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'], capture_output=True, text=True)
+                    if valid_res.returncode != 0:
+                        return jsonify({'error': f'Ongeldige beta commit SHA: {beta_commit}'}), 400
+                    beta_commit = valid_res.stdout.strip()
+                    cmd = ['git', 'checkout', '-B', 'main', beta_commit]
+
+                result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
                 if result.returncode != 0:
                     return jsonify({
                         'error': f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
@@ -1369,7 +1410,6 @@ def admin_apply_update():
 
         # Controleer de optionele vlag ?sync_to_host=true (via query arg of JSON body)
         sync_to_host_arg = request.args.get('sync_to_host', '').lower()
-        req_data = request.get_json(silent=True) or {}
         sync_to_host_body = str(req_data.get('sync_to_host', '')).lower()
         sync_to_host = (sync_to_host_arg in ['true', '1']) or (sync_to_host_body in ['true', '1'])
 
@@ -1471,6 +1511,218 @@ def admin_rollback_update():
         })
     except Exception as e:
         return jsonify({'error': f'Fout bij terugrollen van update: {str(e)}'}), 500
+
+def _github_api_headers():
+    """Headers voor GitHub API verzoeken, met optionele token."""
+    headers = {'User-Agent': 'VulcanoCraft-Repository-App'}
+    github_token = os.getenv('GITHUB_TOKEN') or os.getenv('GH_TOKEN')
+    if github_token:
+        headers['Authorization'] = f'Bearer {github_token}'
+    return headers
+
+GITHUB_REPO_URL = 'https://api.github.com/repos/VulcanoSoftware/VulcanoCraft-plugin-repository'
+
+@app.route('/admin/beta/prs', methods=['GET'])
+@require_admin
+def admin_beta_prs():
+    """Haal openstaande pull requests op van GitHub voor beta updates."""
+    try:
+        resp = requests.get(
+            f'{GITHUB_REPO_URL}/pulls',
+            params={'state': 'open', 'per_page': 50},
+            headers=_github_api_headers(),
+            timeout=10
+        )
+        if resp.status_code in (403, 429):
+            return jsonify({'error': 'GitHub API limiet bereikt (Rate Limit). Probeer het later opnieuw.'}), 502
+        if resp.status_code != 200:
+            return jsonify({'error': f'Kon GitHub API niet bereiken (Status {resp.status_code})'}), 502
+
+        prs = []
+        for pr in resp.json():
+            head = pr.get('head', {}) or {}
+            prs.append({
+                'number': pr.get('number'),
+                'title': pr.get('title', ''),
+                'user': (pr.get('user') or {}).get('login', ''),
+                'head_label': head.get('label', ''),
+                'head_sha': head.get('sha', ''),
+                'updated_at': pr.get('updated_at', '')
+            })
+        return jsonify({'prs': prs})
+    except requests.exceptions.RequestException as req_err:
+        return jsonify({'error': f'Netwerkfout bij verbinden met GitHub API: {str(req_err)}'}), 502
+    except Exception as e:
+        return jsonify({'error': f'Fout bij verwerken van GitHub API response: {str(e)}'}), 500
+
+@app.route('/admin/beta/prs/<int:pr_number>/commits', methods=['GET'])
+@require_admin
+def admin_beta_pr_commits(pr_number):
+    """Haal de commits van een specifieke pull request op (nieuwste eerst)."""
+    try:
+        resp = requests.get(
+            f'{GITHUB_REPO_URL}/pulls/{pr_number}/commits',
+            params={'per_page': 100},
+            headers=_github_api_headers(),
+            timeout=10
+        )
+        if resp.status_code in (403, 429):
+            return jsonify({'error': 'GitHub API limiet bereikt (Rate Limit). Probeer het later opnieuw.'}), 502
+        if resp.status_code != 200:
+            return jsonify({'error': f'Kon GitHub API niet bereiken (Status {resp.status_code})'}), 502
+
+        commits = []
+        for c in resp.json():
+            info = c.get('commit', {}) or {}
+            author = info.get('author') or {}
+            committer = info.get('committer') or {}
+            commits.append({
+                'sha': c.get('sha', ''),
+                'message': (info.get('message', '') or '').split('\n')[0],
+                'author': author.get('name', ''),
+                'date': committer.get('date', '') or author.get('date', '')
+            })
+        return jsonify({'commits': commits})
+    except requests.exceptions.RequestException as req_err:
+        return jsonify({'error': f'Netwerkfout bij verbinden met GitHub API: {str(req_err)}'}), 502
+    except Exception as e:
+        return jsonify({'error': f'Fout bij verwerken van GitHub API response: {str(e)}'}), 500
+
+def _get_current_commit_info():
+    """Haal de huidige git commit informatie op voor de back-up metadata."""
+    info = {'commit': '', 'short': '', 'message': '', 'date': ''}
+    try:
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+        info['commit'] = sha
+        info['short'] = sha[:7]
+        detail = subprocess.check_output(
+            ['git', 'log', '-1', '--format=%an|%ad|%s', '--date=iso'],
+            text=True
+        ).strip()
+        parts = detail.split('|', 2)
+        if len(parts) == 3:
+            info['message'] = parts[2]
+            info['date'] = parts[1]
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        pass
+    return info
+
+@app.route('/admin/backup/download', methods=['GET'])
+@require_admin
+def admin_backup_download():
+    """Exporteer de volledige database als JSON back-up, inclusief de huidige software-versie."""
+    try:
+        collections = {}
+        for name in db.list_collection_names():
+            if name.startswith('system.'):
+                continue
+            collections[name] = list(db[name].find({}))
+
+        payload = {
+            'type': 'vulcanocraft_backup',
+            'format_version': 1,
+            'exported_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+            'database': MONGO_DB_NAME,
+            'software_version': _get_current_commit_info(),
+            'collections': collections
+        }
+
+        filename = f"vulcanocraft-backup-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        content = bson_dumps(payload)
+        return app.response_class(
+            content,
+            mimetype='application/json',
+            headers={'Content-Disposition': f'attachment; filename="{filename}"'}
+        )
+    except Exception as e:
+        return jsonify({'error': f'Fout bij maken van back-up: {str(e)}'}), 500
+
+@app.route('/admin/backup/upload', methods=['POST'])
+@require_admin
+def admin_backup_upload():
+    """Laad een geüploade back-up: herstel alle collecties en optioneel de software-versie."""
+    try:
+        file = request.files.get('backup_file')
+        if file is None:
+            return jsonify({'error': 'Geen back-upbestand ontvangen.'}), 400
+
+        try:
+            payload = bson_loads(file.read())
+        except Exception:
+            return jsonify({'error': 'Ongeldig back-upbestand (kon niet worden gelezen).'}), 400
+
+        if not isinstance(payload, dict) or payload.get('type') != 'vulcanocraft_backup':
+            return jsonify({'error': 'Ongeldig back-upbestand (geen VulcanoCraft back-up).'}), 400
+
+        collections = payload.get('collections')
+        if not isinstance(collections, dict):
+            return jsonify({'error': 'Ongeldig back-upbestand (geen collecties gevonden).'}), 400
+
+        restored = {}
+        try:
+            for name, docs in collections.items():
+                if not isinstance(name, str) or not re.match(r'^[A-Za-z0-9_]+$', name):
+                    continue
+                if not isinstance(docs, list):
+                    continue
+                db[name].delete_many({})
+                if docs:
+                    db[name].insert_many(docs)
+                restored[name] = len(docs)
+        except Exception as e:
+            return jsonify({'error': f'Fout bij herstellen van de database: {str(e)}'}), 500
+
+        run_migrations()
+
+        restore_version_arg = request.form.get('restore_version', request.args.get('restore_version', '')).lower()
+        restore_version = restore_version_arg in ['true', '1']
+
+        version_restored = False
+        backup_commit = ''
+        if restore_version:
+            backup_version = payload.get('software_version') or {}
+            backup_commit = str(backup_version.get('commit', '') or '').strip()
+            if backup_commit:
+                try:
+                    fetch_res = subprocess.run(['git', 'fetch', 'origin', backup_commit], capture_output=True, text=True, timeout=60)
+                    if fetch_res.returncode != 0:
+                        fetch_res = subprocess.run(['git', 'fetch', 'origin', 'main'], capture_output=True, text=True, timeout=60)
+
+                    valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{backup_commit}^{{commit}}'], capture_output=True, text=True)
+                    if valid_res.returncode == 0:
+                        full_commit_sha = valid_res.stdout.strip()
+                        checkout_res = subprocess.run(['git', 'checkout', '-B', 'main', full_commit_sha], capture_output=True, text=True, timeout=60)
+                        reset_res = subprocess.run(['git', 'reset', '--hard', full_commit_sha], capture_output=True, text=True, timeout=60)
+                        if checkout_res.returncode == 0 and reset_res.returncode == 0:
+                            version_restored = True
+                            try:
+                                pip_res = subprocess.run(
+                                    [sys.executable, '-m', 'pip', 'install', '-r', 'requirements.txt'],
+                                    capture_output=True, text=True, timeout=120
+                                )
+                                if pip_res.returncode != 0:
+                                    print(f"Waarschuwing bij pip install tijdens backup herstel: {pip_res.stderr or pip_res.stdout}")
+                            except Exception as e:
+                                print(f"Fout bij installeren van dependencies tijdens backup herstel: {e}")
+                            run_migrations()
+                            backup_commit = full_commit_sha
+                except FileNotFoundError:
+                    pass
+
+        if version_restored:
+            def restart_server():
+                time.sleep(1)
+                os._exit(0)
+            threading.Thread(target=restart_server, daemon=True).start()
+
+        return jsonify({
+            'success': True,
+            'restored_collections': restored,
+            'version_restored': version_restored,
+            'restored_commit': backup_commit[:7] if backup_commit else ''
+        })
+    except Exception as e:
+        return jsonify({'error': f'Fout bij laden van back-up: {str(e)}'}), 500
 
 @app.route('/auth-status')
 def auth_status():
