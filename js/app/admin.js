@@ -106,6 +106,16 @@ class AdminPage {
     }
 
     _setupEventListeners() {
+        this._setupAuthEventListeners();
+        this._setupSettingsEventListeners();
+        this._setupBetaEventListeners();
+        this._setupBackupEventListeners();
+        this._setupUpdateEventListeners();
+        this._setupPaginationEventListeners();
+        this._setupDynamicEventListeners();
+    }
+
+    _setupAuthEventListeners() {
         if (this.adminLoginForm) {
             this.adminLoginForm.addEventListener('submit', (e) => this._handleLogin(e));
         }
@@ -119,31 +129,11 @@ class AdminPage {
         if (dashboardLogoutBtn) {
             dashboardLogoutBtn.addEventListener('click', () => this._handleLogout());
         }
+    }
+
+    _setupSettingsEventListeners() {
         if (this.registrationToggle) {
             this.registrationToggle.addEventListener('change', (e) => this._handleRegistrationToggle(e));
-        }
-        if (this.betaTesterToggle) {
-            this.betaTesterToggle.addEventListener('change', (e) => this._handleBetaTesterToggle(e));
-        }
-        if (this.betaPrSelect) {
-            this.betaPrSelect.addEventListener('change', () => this._handleBetaPrChange());
-        }
-        if (this.betaCommitSelect) {
-            this.betaCommitSelect.addEventListener('change', () => this._handleBetaCommitChange());
-        }
-        if (this.installBetaUpdateBtn) {
-            this.installBetaUpdateBtn.addEventListener('click', () => this._handleInstallBetaUpdate());
-        }
-        if (this.downloadBackupBtn) {
-            this.downloadBackupBtn.addEventListener('click', () => this._handleDownloadBackup());
-        }
-        if (this.backupUploadInput) {
-            this.backupUploadInput.addEventListener('change', () => {
-                if (this.loadBackupBtn) this.loadBackupBtn.disabled = !this.backupUploadInput.files.length;
-            });
-        }
-        if (this.loadBackupBtn) {
-            this.loadBackupBtn.addEventListener('click', () => this._handleLoadBackup());
         }
         if (this.saveRetentionDaysBtn) {
             this.saveRetentionDaysBtn.addEventListener('click', () => this._handleSaveRetentionDays());
@@ -159,6 +149,38 @@ class AdminPage {
                 }
             });
         }
+    }
+
+    _setupBetaEventListeners() {
+        if (this.betaTesterToggle) {
+            this.betaTesterToggle.addEventListener('change', (e) => this._handleBetaTesterToggle(e));
+        }
+        if (this.betaPrSelect) {
+            this.betaPrSelect.addEventListener('change', () => this._handleBetaPrChange());
+        }
+        if (this.betaCommitSelect) {
+            this.betaCommitSelect.addEventListener('change', () => this._handleBetaCommitChange());
+        }
+        if (this.installBetaUpdateBtn) {
+            this.installBetaUpdateBtn.addEventListener('click', () => this._handleInstallBetaUpdate());
+        }
+    }
+
+    _setupBackupEventListeners() {
+        if (this.downloadBackupBtn) {
+            this.downloadBackupBtn.addEventListener('click', () => this._handleDownloadBackup());
+        }
+        if (this.backupUploadInput) {
+            this.backupUploadInput.addEventListener('change', () => {
+                if (this.loadBackupBtn) this.loadBackupBtn.disabled = !this.backupUploadInput.files.length;
+            });
+        }
+        if (this.loadBackupBtn) {
+            this.loadBackupBtn.addEventListener('click', () => this._handleLoadBackup());
+        }
+    }
+
+    _setupUpdateEventListeners() {
         if (this.checkUpdateBtn) {
             this.checkUpdateBtn.addEventListener('click', () => this._handleCheckUpdate());
         }
@@ -171,6 +193,9 @@ class AdminPage {
         if (this.rollbackCommitSelect) {
             this.rollbackCommitSelect.addEventListener('change', () => this._handleRollbackSelectChange());
         }
+    }
+
+    _setupPaginationEventListeners() {
         if (this.usersPerPageSelect) {
             this.usersPerPageSelect.addEventListener('change', (e) => {
                 const parsed = parseInt(e.target.value, 10);
@@ -187,8 +212,6 @@ class AdminPage {
                 this._loadPlugins();
             });
         }
-
-        this._setupDynamicEventListeners();
     }
 
     _setupDynamicEventListeners() {
