@@ -210,7 +210,8 @@ def test_no_update_notification_when_previous_version_was_unknown(db):
 # ---------------------------------------------------------------------------
 
 def test_http_get_logs_final_failure_to_stderr(capsys):
-    with patch("requests.get", side_effect=requests.exceptions.ConnectionError("dns kapot")) as mock_get:
+    error = requests.exceptions.ConnectionError("dns kapot")
+    with patch("requests.get", side_effect=error) as mock_get:
         with pytest.raises(requests.exceptions.ConnectionError):
             http_get("https://api.modrinth.com/v2/project/x")
     requested_url = mock_get.call_args[0][0]

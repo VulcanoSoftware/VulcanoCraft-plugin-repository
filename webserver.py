@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, request, send_file, send_from_directory, session
+"""Flask-webserver voor de VulcanoCraft plugin-repository."""
 import os
 import math
 import json
@@ -11,8 +11,10 @@ import threading
 import time
 import shutil
 import re
-import requests
 from urllib.parse import urlparse
+
+from flask import Flask, jsonify, request, send_file, send_from_directory, session
+import requests
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHashError
 from flask_limiter import Limiter
@@ -378,7 +380,8 @@ def verify_password(stored_hash, password):
             return False, False
     else:
         # Legacy SHA-256 check
-        legacy_hash = hashlib.sha256(password.encode()).hexdigest()  # codeql[py/weak-crypto-algorithm] : legacy migratie-pad; bestaande gebruikers worden naar argon2 gerehasht
+        # codeql[py/weak-crypto-algorithm] : legacy migratie-pad; bestaande gebruikers worden naar argon2 gerehasht
+        legacy_hash = hashlib.sha256(password.encode()).hexdigest()
         if legacy_hash == stored_hash:
             return True, True
         return False, False
@@ -627,19 +630,33 @@ def api_user_discord_webhook_test():
         return jsonify({'error': 'Geen Discord Webhook URL opgegeven'}), 400
 
     parsed_webhook = urlparse(webhook_url)
-    allowed_webhook_hosts = {'discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com'}
-    if parsed_webhook.scheme != 'https' or parsed_webhook.hostname not in allowed_webhook_hosts or not parsed_webhook.path.startswith('/api/webhooks/'):
+    allowed_webhook_hosts = {
+        'discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com',
+    }
+    is_valid_webhook = (
+        parsed_webhook.scheme == 'https'
+        and parsed_webhook.hostname in allowed_webhook_hosts
+        and parsed_webhook.path.startswith('/api/webhooks/')
+    )
+    if not is_valid_webhook:
         return jsonify({'error': 'Ongeldige Discord webhook URL'}), 400
 
     try:
         from datetime import datetime
         embed = {
             "title": "🧪 VulcanoCraft Webhook Test",
-            "description": f"Testbericht succesvol ontvangen voor gebruiker **{session['user']}**! Notificaties via Discord werken naar behoren.",
+            "description": (
+                f"Testbericht succesvol ontvangen voor gebruiker **{session['user']}**! "
+                "Notificaties via Discord werken naar behoren."
+            ),
             "color": 3066993,
             "timestamp": datetime.now().isoformat()
         }
-        res = requests.post(webhook_url, json={"content": "VulcanoCraft Discord Webhook Test", "embeds": [embed]}, timeout=5)
+        res = requests.post(
+            webhook_url,
+            json={"content": "VulcanoCraft Discord Webhook Test", "embeds": [embed]},
+            timeout=5,
+        )
         if res.status_code in [200, 204]:
             return jsonify({'success': True, 'message': 'Testbericht succesvol verzonden naar Discord!'})
         else:
@@ -720,6 +737,7 @@ def api_plugins():
     })
 
 def get_platform_from_url(url):
+    """Bepaal de platformnaam voor een plugin-URL aan de hand van de host."""
     if not url:
         return 'unknown'
     try:
@@ -738,21 +756,6 @@ def get_platform_from_url(url):
     for domain, platform in platform_domains.items():
         if host == domain or host.endswith('.' + domain):
             return platform
-    return 'unknown'
-    if 'hangar.papermc.io' in url:
-        return 'hangar'
-    if 'spigotmc.org' in url:
-        return 'spigot'
-    if 'modrinth.com' in url:
-        return 'modrinth'
-    if 'dev.bukkit.org' in url:
-        return 'bukkitdev'
-    if 'github.com' in url:
-        return 'github'
-    if 'curseforge.com' in url:
-        return 'curseforge'
-    if 'planetminecraft.com' in url:
-        return 'planetminecraft'
     return 'unknown'
 
 def extract_plugin_categories(plugin):
@@ -1372,7 +1375,7 @@ def _git_fetch_or_error(cmd, beta_commit):
     # Een commit is mogelijk niet bereikbaar via main; probeer direct op SHA te fetchen.
     if beta_commit and cmd[2] == 'main' and _is_safe_commit_sha(beta_commit):
         direct = subprocess.run(['git', 'fetch', 'origin', beta_commit], capture_output=True, text=True, timeout=60)
-        if direct.returncode == 0:
+        if not direct.returncode:
             return None
     return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
 
@@ -2284,8 +2287,7 @@ def add_plugin():
 
         if add_user_plugin(username, plugin_data):
             return jsonify({'success': True, 'message': 'Plugin succesvol toegevoegd'})
-        else:
-            return jsonify({'error': 'Fout bij opslaan plugin'}), 500
+        return jsonify({'error': 'Fout bij opslaan plugin'}), 500
         
     except Exception as e:
         _log_exception('Onverwachte fout', e)

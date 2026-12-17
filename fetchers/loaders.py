@@ -1,4 +1,9 @@
 import sys
+import json
+import os
+import re
+from urllib.parse import urlparse
+
 import requests
 try:
     from http_utils import http_get
@@ -9,11 +14,8 @@ except ImportError:  # geimporteerd als package (bijv. in tests)
         # http_utils.py ontbreekt (de in-app updater kopieert alleen bestanden die al op de host
         # bestaan). Val terug op een kale call zodat de fetchers nooit crashen op de import.
         def http_get(url, headers=None, timeout=None, **kwargs):
+            """Kale requests.get-fallback zodat de fetchers nooit crashen op de import."""
             return requests.get(url, headers=headers, timeout=timeout or 15, **kwargs)
-import json
-import os
-import re
-from urllib.parse import urlparse
 
 # ---------------------------------------------------------
 # Helpers
