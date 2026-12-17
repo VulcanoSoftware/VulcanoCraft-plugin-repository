@@ -3,6 +3,19 @@
 const I18N_ALLOWED_TAGS = new Set(["STRONG", "CODE", "EM", "BR", "B", "I"]);
 const I18N_TAG_RE = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)>$/;
 const I18N_LANGUAGE_CODES = new Set(["nl", "en", "de", "fr", "el", "es", "it", "pt", "pl", "tr"]);
+const I18N_TAG_CREATORS = {
+    STRONG: () => document.createElement("strong"),
+    CODE: () => document.createElement("code"),
+    EM: () => document.createElement("em"),
+    B: () => document.createElement("b"),
+    I: () => document.createElement("i")
+};
+const I18N_FLAG_PATHS = {
+    nl: "images/flags/nl.png", en: "images/flags/en.png", de: "images/flags/de.png",
+    fr: "images/flags/fr.png", el: "images/flags/el.png", es: "images/flags/es.png",
+    it: "images/flags/it.png", pt: "images/flags/pt.png", pl: "images/flags/pl.png",
+    tr: "images/flags/tr.png"
+};
 
 function sanitizeI18nHtml(html) {
     const fragment = document.createDocumentFragment();
@@ -19,11 +32,17 @@ function sanitizeI18nHtml(html) {
             if (stack.length > 1) stack.pop();
             return;
         }
-        if (tagMatch[2].toUpperCase() === "BR") {
+        const tagName = tagMatch[2].toUpperCase();
+        if (tagName === "BR") {
             current.appendChild(document.createElement("br"));
             return;
         }
-        const element = document.createElement(tagMatch[2].toUpperCase());
+        const createTag = I18N_TAG_CREATORS[tagName];
+        if (!createTag) {
+            current.appendChild(document.createTextNode(token));
+            return;
+        }
+        const element = createTag();
         current.appendChild(element);
         stack.push(element);
     });
@@ -151,7 +170,7 @@ class I18n {
         const currentFlag = document.getElementById('currentLanguageFlag');
         const currentText = document.getElementById('currentLanguageText');
         if (currentFlag) {
-            currentFlag.src = `images/flags/${this.currentLang}.png`;
+            currentFlag.src = I18N_FLAG_PATHS[this.currentLang] || I18N_FLAG_PATHS.nl;
             currentFlag.alt = this.currentLang.toUpperCase();
         }
         if (currentText) {
