@@ -27,6 +27,7 @@ limiter = Limiter(
     app=app,
     default_limits=[],
     storage_uri="memory://"
+)
 
 _COMMIT_SHA_RE = re.compile(r'^[0-9a-fA-F]{6,64}$')
 
@@ -39,7 +40,6 @@ def _is_safe_commit_sha(value):
 def _log_exception(context, exc):
     """Log de volledige fout server-side; stuur nooit foutdetails mee naar de client."""
     print(f"[webserver] {context}: {exc}", file=sys.stderr)
-)
 
 @app.errorhandler(429)
 def ratelimit_handler(e):
@@ -378,7 +378,7 @@ def verify_password(stored_hash, password):
             return False, False
     else:
         # Legacy SHA-256 check
-legacy_hash = hashlib.sha256(password.encode()).hexdigest()  # codeql[py/weak-crypto-algorithm] : legacy migratie-pad; bestaande gebruikers worden naar argon2 gerehasht
+        legacy_hash = hashlib.sha256(password.encode()).hexdigest()  # codeql[py/weak-crypto-algorithm] : legacy migratie-pad; bestaande gebruikers worden naar argon2 gerehasht
         if legacy_hash == stored_hash:
             return True, True
         return False, False
@@ -663,7 +663,7 @@ def serve_js():
 def serve_js_from_folder(filename):
     """Serveer JS bestanden uit de js map"""
     try:
-return send_from_directory('js', filename, mimetype='application/javascript')
+        return send_from_directory('js', filename, mimetype='application/javascript')
     except FileNotFoundError:
         return "JavaScript file not found", 404
 
@@ -671,7 +671,7 @@ return send_from_directory('js', filename, mimetype='application/javascript')
 def serve_lang(filename):
     """Serveer taalbestanden uit de lang map"""
     try:
-return send_from_directory('lang', filename, mimetype='application/json')
+        return send_from_directory('lang', filename, mimetype='application/json')
     except FileNotFoundError:
         return "Language file not found", 404
     
@@ -679,7 +679,7 @@ return send_from_directory('lang', filename, mimetype='application/json')
 def serve_css_from_folder(filename):
     """Serveer CSS bestanden uit de css map"""
     try:
-return send_from_directory('css', filename, mimetype='text/css')
+        return send_from_directory('css', filename, mimetype='text/css')
     except FileNotFoundError:
         return "CSS file not found", 404
 
@@ -687,7 +687,7 @@ return send_from_directory('css', filename, mimetype='text/css')
 def serve_image(filename):
     """Serveer afbeeldingen uit de images map"""
     try:
-return send_from_directory('images', filename)
+        return send_from_directory('images', filename)
     except FileNotFoundError:
         return "Image not found", 404
 
@@ -1370,7 +1370,7 @@ def _git_fetch_or_error(cmd, beta_commit):
     if result.returncode == 0:
         return None
     # Een commit is mogelijk niet bereikbaar via main; probeer direct op SHA te fetchen.
-if beta_commit and cmd[2] == 'main' and _is_safe_commit_sha(beta_commit):
+    if beta_commit and cmd[2] == 'main' and _is_safe_commit_sha(beta_commit):
         direct = subprocess.run(['git', 'fetch', 'origin', beta_commit], capture_output=True, text=True, timeout=60)
         if direct.returncode == 0:
             return None
