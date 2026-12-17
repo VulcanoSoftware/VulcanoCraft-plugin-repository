@@ -277,41 +277,44 @@ def get_github_author(repo_slug):
     except Exception:
         return None
 
+def _host_matches(host, domain):
+    return host == domain or host.endswith("." + domain)
+
 # -------- PLATFORM DETECTION --------
 def detect_platform(url):
     try:
         parsed = urlparse(url)
         host = parsed.netloc.lower()
 
-        if host == "modrinth.com" or host.endswith(".modrinth.com"):
+        if _host_matches(host, "modrinth.com"):
             match = re.search(r"/(plugin|mod|datapack)/([^/]+)/?", parsed.path)
             if match:
                 return "modrinth", match.group(2)
 
-        elif host == "spigotmc.org" or host.endswith(".spigotmc.org"):
+        elif _host_matches(host, "spigotmc.org"):
             return "spigot", url
 
-        elif host == "hangar.papermc.io" or host.endswith(".hangar.papermc.io"):
+        elif _host_matches(host, "hangar.papermc.io"):
             match = re.search(r"/([^/]+)/([^/]+)/?$", parsed.path)
             if match:
                 author = match.group(1)
                 project = match.group(2)
                 return "hangar", f"{author}/{project}"
 
-        elif host == "dev.bukkit.org" or host.endswith(".dev.bukkit.org"):
+        elif _host_matches(host, "dev.bukkit.org"):
             match = re.search(r"/projects/([^/]+)/?", parsed.path)
             if match:
                 return "bukkitdev", match.group(1)
 
-        elif host == "github.com" or host.endswith(".github.com"):
+        elif _host_matches(host, "github.com"):
             parts = parsed.path.strip('/').split('/')
             if len(parts) >= 2:
                 return "github", f"{parts[0]}/{parts[1]}"
 
-        elif host == "curseforge.com" or host.endswith(".curseforge.com"):
+        elif _host_matches(host, "curseforge.com"):
             return "curseforge", url
 
-        elif host == "planetminecraft.com" or host.endswith(".planetminecraft.com"):
+        elif _host_matches(host, "planetminecraft.com"):
             return "planetminecraft", url
 
         return None, None

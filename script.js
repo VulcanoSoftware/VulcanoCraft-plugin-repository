@@ -969,6 +969,50 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
+    function getPluginCategories(plugin) {
+        if (plugin.categories && Array.isArray(plugin.categories)) return plugin.categories.map(c => c.toString());
+        if (plugin.category) return [plugin.category.toString()];
+        if (plugin.tags && Array.isArray(plugin.tags)) return plugin.tags.map(t => t.toString());
+        return [];
+    }
+
+    function pluginMatchesSearch(plugin, searchTerm) {
+        if (!searchTerm) return true;
+        return (
+            (plugin.title && plugin.title.toLowerCase().includes(searchTerm)) ||
+            (plugin.description && plugin.description.toLowerCase().includes(searchTerm)) ||
+            (plugin.author && plugin.author.toLowerCase().includes(searchTerm))
+        );
+    }
+
+    function pluginMatchesLoader(plugin, selectedLoaders) {
+        return selectedLoaders.length === 0 ||
+            (plugin.loaders &&
+                plugin.loaders.some((loader) => selectedLoaders.includes(loader)));
+    }
+
+    function pluginMatchesFilters(plugin, filters) {
+        const matchesSearch = pluginMatchesSearch(plugin, filters.searchTerm);
+
+        const matchesVersion =
+            !filters.selectedVersion ||
+            (plugin.versions && plugin.versions.includes(filters.selectedVersion));
+
+        const pluginPlatform = getPlatformFromUrl(plugin.url);
+        const matchesPlatform =
+            filters.selectedPlatforms.length === 0 ||
+            filters.selectedPlatforms.includes(pluginPlatform);
+
+        const matchesLoader = pluginMatchesLoader(plugin, filters.selectedLoaders);
+
+        const pluginCategories = getPluginCategories(plugin);
+        const matchesCategory = !filters.selectedCategory ||
+            pluginCategories.some(pc => pc && pc.toLowerCase() === filters.selectedCategory.toLowerCase());
+
+        const match = matchesSearch && matchesVersion && matchesPlatform && matchesLoader && matchesCategory;
+        return filters.include ? match : !match;
+    }
+
     function applyFilters(isLoggedIn = false, userRole = "user") {
         const searchTerm = document
             .getElementById("searchInput")
@@ -986,45 +1030,14 @@ document.addEventListener("DOMContentLoaded", function () {
         const selectedCategory = selectedCategoryEl ? selectedCategoryEl.getAttribute('data-category') : '';
         const include = document.getElementById("includeExcludeSwitch").checked;
 
-        filteredPlugins = allPlugins.filter((plugin) => {
-            // Zoek filter
-            const matchesSearch =
-                !searchTerm ||
-                (plugin.title &&
-                    plugin.title.toLowerCase().includes(searchTerm)) ||
-                (plugin.description &&
-                    plugin.description.toLowerCase().includes(searchTerm)) ||
-                (plugin.author &&
-                    plugin.author.toLowerCase().includes(searchTerm));
-
-            // Versie filter
-            const matchesVersion =
-                !selectedVersion ||
-                (plugin.versions && plugin.versions.includes(selectedVersion));
-
-            // Platform filter
-            const pluginPlatform = getPlatformFromUrl(plugin.url);
-            const matchesPlatform =
-                selectedPlatforms.length === 0 ||
-                selectedPlatforms.includes(pluginPlatform);
-
-            // Loader filter
-            const matchesLoader =
-                selectedLoaders.length === 0 ||
-                (plugin.loaders &&
-                    plugin.loaders.some((loader) => selectedLoaders.includes(loader)));
-
-            // Category filter: check multiple possible fields
-            let pluginCategories = [];
-            if (plugin.categories && Array.isArray(plugin.categories)) pluginCategories = plugin.categories.map(c => c.toString());
-            else if (plugin.category) pluginCategories = [plugin.category.toString()];
-            else if (plugin.tags && Array.isArray(plugin.tags)) pluginCategories = plugin.tags.map(t => t.toString());
-
-            const matchesCategory = !selectedCategory || pluginCategories.some(pc => pc && pc.toLowerCase() === selectedCategory.toLowerCase());
-
-            const match = matchesSearch && matchesVersion && matchesPlatform && matchesLoader && matchesCategory;
-            return include ? match : !match;
-        });
+        filteredPlugins = allPlugins.filter((plugin) => pluginMatchesFilters(plugin, {
+            searchTerm,
+            selectedVersion,
+            selectedPlatforms,
+            selectedLoaders,
+            selectedCategory,
+            include
+        }));
 
         renderFilteredPlugins(isLoggedIn, userRole);
         updateResultsCount();
