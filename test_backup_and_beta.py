@@ -3,15 +3,15 @@ import json
 import unittest
 from unittest.mock import patch, MagicMock
 
-import mongomock
-from bson.json_util import dumps as bson_dumps
-from bson.objectid import ObjectId
+import mongomock  # noqa: E402
+from bson.json_util import dumps as bson_dumps  # noqa: E402
+from bson.objectid import ObjectId  # noqa: E402
 
 mongo_patcher = patch('pymongo.MongoClient', mongomock.MongoClient)
 mongo_patcher.start()
 
-import webserver
-from webserver import app, db
+import webserver  # noqa: E402
+from webserver import app, db  # noqa: E402
 
 
 class TestBackupEndpoints(unittest.TestCase):

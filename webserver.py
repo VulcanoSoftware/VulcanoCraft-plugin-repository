@@ -1512,6 +1512,7 @@ def admin_rollback_update():
     except Exception as e:
         return jsonify({'error': f'Fout bij terugrollen van update: {str(e)}'}), 500
 
+
 def _github_api_headers():
     """Headers voor GitHub API verzoeken, met optionele token."""
     headers = {'User-Agent': 'VulcanoCraft-Repository-App'}
@@ -1520,7 +1521,9 @@ def _github_api_headers():
         headers['Authorization'] = f'Bearer {github_token}'
     return headers
 
+
 GITHUB_REPO_URL = 'https://api.github.com/repos/VulcanoSoftware/VulcanoCraft-plugin-repository'
+
 
 @app.route('/admin/beta/prs', methods=['GET'])
 @require_admin
@@ -1555,6 +1558,7 @@ def admin_beta_prs():
     except Exception as e:
         return jsonify({'error': f'Fout bij verwerken van GitHub API response: {str(e)}'}), 500
 
+
 @app.route('/admin/beta/prs/<int:pr_number>/commits', methods=['GET'])
 @require_admin
 def admin_beta_pr_commits(pr_number):
@@ -1588,6 +1592,7 @@ def admin_beta_pr_commits(pr_number):
     except Exception as e:
         return jsonify({'error': f'Fout bij verwerken van GitHub API response: {str(e)}'}), 500
 
+
 def _get_current_commit_info():
     """Haal de huidige git commit informatie op voor de back-up metadata."""
     info = {'commit': '', 'short': '', 'message': '', 'date': ''}
@@ -1606,6 +1611,7 @@ def _get_current_commit_info():
     except (FileNotFoundError, subprocess.CalledProcessError):
         pass
     return info
+
 
 @app.route('/admin/backup/download', methods=['GET'])
 @require_admin
@@ -1636,6 +1642,7 @@ def admin_backup_download():
         )
     except Exception as e:
         return jsonify({'error': f'Fout bij maken van back-up: {str(e)}'}), 500
+
 
 @app.route('/admin/backup/upload', methods=['POST'])
 @require_admin
