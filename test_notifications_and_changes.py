@@ -10,6 +10,10 @@ import webserver
 from webserver import app, hash_password, db
 import cron
 
+_WEBHOOK_ID = '123456789012345678'
+_WEBHOOK_TOKEN = 'Iq1sOFiqmUUuwmRtLZZaaVB2eNbgOiLUxEVpSBIpqGPoLFmDFjBGmLPAdlPGwqLctIxc'
+_WEBHOOK_URL = f'https://discord.com/api/webhooks/{_WEBHOOK_ID}/{_WEBHOOK_TOKEN}'
+
 class TestNotificationsAndChanges(unittest.TestCase):
 
     def setUp(self):
@@ -149,14 +153,14 @@ class TestNotificationsAndChanges(unittest.TestCase):
 
         # Save webhook settings
         post_resp = self.app.post('/api/user/discord_webhook', json={
-            'webhook_url': 'https://discord.com/api/webhooks/12345/abcde',
+            'webhook_url': _WEBHOOK_URL,
             'enabled': True
         })
         self.assertEqual(post_resp.status_code, 200)
         self.assertTrue(post_resp.get_json().get('success'))
 
         user_db = db.users.find_one({'username': 'discord_user'})
-        self.assertEqual(user_db.get('discord_webhook_url'), 'https://discord.com/api/webhooks/12345/abcde')
+        self.assertEqual(user_db.get('discord_webhook_url'), _WEBHOOK_URL)
         self.assertTrue(user_db.get('discord_notifications_enabled'))
 
         # Test webhook endpoint with mocked requests.post

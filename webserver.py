@@ -32,6 +32,7 @@ limiter = Limiter(
 )
 
 _COMMIT_SHA_RE = re.compile(r'^[0-9a-fA-F]{6,64}$')
+_WEBHOOK_PATH_RE = re.compile(r'^/api/webhooks/(\d{5,25})/([A-Za-z0-9_-]{20,150})/?$')
 
 
 def _is_safe_commit_sha(value):
@@ -499,7 +500,8 @@ def api_cron_status():
         doc = db.settings.find_one({"_id": "cron_status"}, {"_id": 0}) or {}
         return jsonify({'last_fetched': doc.get('last_fetched')})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/api/notifications', methods=['GET'])
 def api_get_notifications():
@@ -512,7 +514,8 @@ def api_get_notifications():
             'unread_count': unread_count
         })
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/api/notifications/clear', methods=['POST'])
 @require_login
@@ -522,7 +525,8 @@ def api_clear_notifications():
         db.notifications.delete_many({})
         return jsonify({'success': True})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 def _load_plugins_by_url(urls):
     """Laad plugins voor de gegeven urls, gegroepeerd per url.
@@ -589,7 +593,8 @@ def api_get_changes():
             _enrich_change_with_plugin(change, plugin_map)
         return jsonify({'changes': changes})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/api/user/discord_webhook', methods=['GET', 'POST'])
 @require_login
@@ -633,13 +638,17 @@ def api_user_discord_webhook_test():
     allowed_webhook_hosts = {
         'discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com',
     }
+    webhook_path_match = _WEBHOOK_PATH_RE.fullmatch(parsed_webhook.path or '')
     is_valid_webhook = (
         parsed_webhook.scheme == 'https'
         and parsed_webhook.hostname in allowed_webhook_hosts
-        and parsed_webhook.path.startswith('/api/webhooks/')
+        and webhook_path_match is not None
     )
     if not is_valid_webhook:
         return jsonify({'error': 'Ongeldige Discord webhook URL'}), 400
+
+    webhook_id, webhook_token = webhook_path_match.group(1), webhook_path_match.group(2)
+    safe_webhook_url = f"https://discord.com/api/webhooks/{webhook_id}/{webhook_token}"
 
     try:
         from datetime import datetime
@@ -653,7 +662,7 @@ def api_user_discord_webhook_test():
             "timestamp": datetime.now().isoformat()
         }
         res = requests.post(
-            webhook_url,
+            safe_webhook_url,
             json={"content": "VulcanoCraft Discord Webhook Test", "embeds": [embed]},
             timeout=5,
         )
@@ -1101,7 +1110,8 @@ def register():
             return jsonify({'error': 'Fout bij opslaan'}), 500
             
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/login', methods=['POST'])
 @limiter.limit("10 per minute")
@@ -1131,7 +1141,8 @@ def login():
         return jsonify({'error': 'Ongeldige inloggegevens'}), 401
             
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/logout', methods=['POST'])
 def logout():
@@ -1172,7 +1183,8 @@ def change_password():
             return jsonify({'error': 'Fout bij opslaan van nieuw wachtwoord'}), 500
 
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 def sync_files_to_host(source_dir=".", host_dir="/host"):
     """
@@ -1369,6 +1381,8 @@ def admin_check_update():
 
 def _git_fetch_or_error(cmd, beta_commit):
     """Voer een git fetch uit; probeer bij een commit-direct-fetch als main faalt."""
+    if beta_commit and not _is_safe_commit_sha(beta_commit):
+        return 'Ongeldige beta commit SHA'
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     if result.returncode == 0:
         return None
@@ -1380,12 +1394,18 @@ def _git_fetch_or_error(cmd, beta_commit):
     return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
 
 
-def _run_git_update(beta_commit=None, beta_pr=None):
-    """Voer de git stappen uit voor een update of beta-install; geeft (foutmelding, output) terug."""
-    if beta_commit and not _is_safe_commit_sha(beta_commit):
-        return 'Ongeldige beta commit SHA', ""
-    if beta_pr is not None and not (isinstance(beta_pr, int) and 0 < beta_pr < 10**9):
-        beta_pr = None
+def _verified_beta_commit(beta_commit):
+    """Verifieer een beta commit SHA via git rev-parse; geeft None bij een ongeldige SHA."""
+    if not _is_safe_commit_sha(beta_commit):
+        return None
+    valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'], capture_output=True, text=True)
+    if valid_res.returncode != 0:
+        return None
+    return valid_res.stdout.strip()
+
+
+def _build_git_cmds(beta_commit, beta_pr):
+    """Bouw de git-commandoreeks voor een update of beta-install."""
     git_cmds = [
         ['git', 'stash'],
         ['git', 'fetch', 'origin', 'main'],
@@ -1403,6 +1423,16 @@ def _run_git_update(beta_commit=None, beta_pr=None):
             ['git', 'checkout', '-B', 'main', 'origin/main'],
             ['git', 'reset', '--hard', 'origin/main']
         ])
+    return git_cmds
+
+
+def _run_git_update(beta_commit=None, beta_pr=None):
+    """Voer de git stappen uit voor een update of beta-install; geeft (foutmelding, output) terug."""
+    if beta_commit and not _is_safe_commit_sha(beta_commit):
+        return 'Ongeldige beta commit SHA', ""
+    if beta_pr is not None and not (isinstance(beta_pr, int) and 0 < beta_pr < 10**9):
+        beta_pr = None
+    git_cmds = _build_git_cmds(beta_commit, beta_pr)
 
     last_output = ""
     for cmd in git_cmds:
@@ -1413,10 +1443,10 @@ def _run_git_update(beta_commit=None, beta_pr=None):
             continue
 
         if beta_commit and cmd[1] == 'checkout':
-            valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'], capture_output=True, text=True)
-            if valid_res.returncode != 0:
+            verified_sha = _verified_beta_commit(beta_commit)
+            if verified_sha is None:
                 return f'Ongeldige beta commit SHA: {beta_commit}', ""
-            beta_commit = valid_res.stdout.strip()
+            beta_commit = verified_sha
             cmd = ['git', 'checkout', '-B', 'main', beta_commit]
 
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
@@ -1840,7 +1870,8 @@ def update_user_language():
         db.users.update_one({'username': username}, {'$set': {'language': lang}})
         return jsonify({'success': True, 'language': lang})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/registration-status')
 def registration_status():
@@ -2204,7 +2235,8 @@ def admin_update_plugin_details(url):
         return jsonify({'success': True})
 
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/api/plugin/pin_versions', methods=['POST'])
 def fetch_pin_versions():
@@ -2343,7 +2375,8 @@ def clear_plugins():
         result = db.plugins.delete_many({}) if delete_all else db.plugins.delete_many({"owner": username})
         return jsonify({'success': True, 'deleted_count': result.deleted_count})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/api/plugin/pin_version', methods=['POST'])
 @require_login
