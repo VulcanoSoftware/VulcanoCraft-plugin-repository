@@ -5,7 +5,7 @@
 ### 🔐 Authentication System
 - **User Registration & Login**: Complete authentication system with username/email login
 - **Session Management**: Persistent login sessions with proper logout functionality
-- **Password Security**: Argon2 password hashing (OWASP-recommended) with automatic migration of legacy SHA-256 hashes
+- **Password Security**: Argon2 password hashing (OWASP-recommended); legacy unsalted SHA-256 hashes are no longer accepted and those accounts need a new password
 
 ### 👑 Admin Panel
 - **Standalone Admin System**: Separate admin panel with independent login (`/admin`)

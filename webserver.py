@@ -5,7 +5,6 @@ import json
 import json as json_module
 import subprocess
 import sys
-import hashlib
 import secrets
 import threading
 import time
@@ -365,26 +364,27 @@ def hash_password(password):
     return ph.hash(password)
 
 def verify_password(stored_hash, password):
-    """Verifieer wachtwoord (Argon2 of legacy SHA-256).
+    """Verifieer wachtwoord tegen een Argon2-hash.
+
+    Legacy (ongezouten) SHA-256-hashes worden niet meer geaccepteerd: die zijn
+    onveilig voor wachtwoorden. Accounts met zo'n hash moeten een nieuw
+    wachtwoord krijgen (bijv. via create_admin.py voor het admin-account).
 
     Returns: (is_valid: bool, needs_rehash: bool)
     """
     if not stored_hash or not password:
         return False, False
 
-    if stored_hash.startswith("$argon2"):
-        try:
-            ph.verify(stored_hash, password)
-            needs_rehash = ph.check_needs_rehash(stored_hash)
-            return True, needs_rehash
-        except (VerifyMismatchError, VerificationError, InvalidHashError):
-            return False, False
-    else:
-        # Legacy SHA-256 check
-        # codeql[py/weak-sensitive-data-hashing] : legacy migratiepad naar argon2
-        legacy_hash = hashlib.sha256(password.encode()).hexdigest()
-        if legacy_hash == stored_hash:
-            return True, True
+    if not isinstance(stored_hash, str) or not stored_hash.startswith("$argon2"):
+        print("[webserver] Login geweigerd: account heeft een verouderde (niet-Argon2) "
+              "wachtwoordhash en moet een nieuw wachtwoord krijgen.", file=sys.stderr)
+        return False, False
+
+    try:
+        ph.verify(stored_hash, password)
+        needs_rehash = ph.check_needs_rehash(stored_hash)
+        return True, needs_rehash
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False, False
 
 def require_login(f):
@@ -1379,83 +1379,76 @@ def admin_check_update():
         _log_exception('controleren van updates', e)
         return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
-def _git_fetch_or_error(cmd, beta_commit):
-    """Voer een git fetch uit; probeer bij een commit-direct-fetch als main faalt."""
-    if beta_commit and not _is_safe_commit_sha(beta_commit):
-        return 'Ongeldige beta commit SHA'
-    # codeql[py/command-line-injection]
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    if result.returncode == 0:
-        return None
-    # Een commit is mogelijk niet bereikbaar via main; probeer direct op SHA te fetchen.
-    if beta_commit and cmd[2] == 'main' and _is_safe_commit_sha(beta_commit):
-        direct = subprocess.run(['git', 'fetch', 'origin', beta_commit], capture_output=True, text=True, timeout=60)
-        if not direct.returncode:
-            return None
-    return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}'
+def _git_failure(label, result):
+    """Bouw een foutmelding voor een mislukt git-commando."""
+    return f'Git update mislukt bij {label}: {result.stderr or result.stdout}'
 
 
 def _verified_beta_commit(beta_commit):
-    """Verifieer een beta commit SHA via git rev-parse; geeft None bij een ongeldige SHA."""
+    """Verifieer een beta commit SHA via git rev-parse; geeft None bij een ongeldige SHA.
+
+    De teruggegeven SHA komt uit de output van git zelf, niet uit de request.
+    """
     if not _is_safe_commit_sha(beta_commit):
         return None
-    valid_res = subprocess.run(['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'], capture_output=True, text=True)
+    valid_res = subprocess.run(
+        ['git', 'rev-parse', '--verify', f'{beta_commit}^{{commit}}'],
+        capture_output=True, text=True,
+    )
     if valid_res.returncode != 0:
         return None
-    return valid_res.stdout.strip()
-
-
-def _build_git_cmds(beta_commit, beta_pr):
-    """Bouw de git-commandoreeks voor een update of beta-install."""
-    git_cmds = [
-        ['git', 'stash'],
-        ['git', 'fetch', 'origin', 'main'],
-    ]
-    if beta_pr:
-        git_cmds.append(['git', 'fetch', 'origin', f'pull/{beta_pr}/head'])
-
-    if beta_commit:
-        git_cmds.extend([
-            ['git', 'checkout', '-B', 'main', beta_commit],
-            ['git', 'reset', '--hard', beta_commit]
-        ])
-    else:
-        git_cmds.extend([
-            ['git', 'checkout', '-B', 'main', 'origin/main'],
-            ['git', 'reset', '--hard', 'origin/main']
-        ])
-    return git_cmds
+    resolved = valid_res.stdout.strip()
+    return resolved if _is_safe_commit_sha(resolved) else None
 
 
 def _run_git_update(beta_commit=None, beta_pr=None):
-    """Voer de git stappen uit voor een update of beta-install; geeft (foutmelding, output) terug."""
+    """Voer de git stappen uit voor een update of beta-install; geeft (foutmelding, output) terug.
+
+    Elk git-commando wordt als vaste lijst-literal opgebouwd met 'git' als
+    programma; gebruikersinvoer komt alleen als gevalideerd argument mee en
+    nooit via een shell of als uitvoerbaar programma.
+    """
     if beta_commit and not _is_safe_commit_sha(beta_commit):
         return 'Ongeldige beta commit SHA', ""
     if beta_pr is not None and not (isinstance(beta_pr, int) and 0 < beta_pr < 10**9):
         beta_pr = None
-    git_cmds = _build_git_cmds(beta_commit, beta_pr)
 
-    last_output = ""
-    for cmd in git_cmds:
-        if cmd[1] == 'fetch':
-            error = _git_fetch_or_error(cmd, beta_commit)
-            if error:
-                return error, ""
-            continue
+    result = subprocess.run(['git', 'stash'], capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        return _git_failure('git stash', result), ""
 
-        if beta_commit and cmd[1] == 'checkout':
-            verified_sha = _verified_beta_commit(beta_commit)
-            if verified_sha is None:
-                return f'Ongeldige beta commit SHA: {beta_commit}', ""
-            beta_commit = verified_sha
-            cmd = ['git', 'checkout', '-B', 'main', beta_commit]
+    result = subprocess.run(['git', 'fetch', 'origin', 'main'], capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        # Een commit is mogelijk niet bereikbaar via main; probeer direct op SHA te fetchen.
+        direct_ok = False
+        if beta_commit:
+            direct = subprocess.run(['git', 'fetch', 'origin', beta_commit],
+                                    capture_output=True, text=True, timeout=60)
+            direct_ok = direct.returncode == 0
+        if not direct_ok:
+            return _git_failure('git fetch origin main', result), ""
 
-        # codeql[py/command-line-injection]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if beta_pr:
+        pr_ref = f'pull/{int(beta_pr)}/head'
+        result = subprocess.run(['git', 'fetch', 'origin', pr_ref], capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
-            return f'Git update mislukt bij {" ".join(cmd)}: {result.stderr or result.stdout}', ""
-        last_output = result.stdout
-    return None, last_output
+            return _git_failure(f'git fetch origin {pr_ref}', result), ""
+
+    if beta_commit:
+        target = _verified_beta_commit(beta_commit)
+        if target is None:
+            return f'Ongeldige beta commit SHA: {beta_commit}', ""
+    else:
+        target = 'origin/main'
+
+    result = subprocess.run(['git', 'checkout', '-B', 'main', target], capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        return _git_failure(f'git checkout -B main {target}', result), ""
+
+    result = subprocess.run(['git', 'reset', '--hard', target], capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        return _git_failure(f'git reset --hard {target}', result), ""
+    return None, result.stdout
 
 
 def _pip_install_requirements(context=''):
