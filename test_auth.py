@@ -1,5 +1,4 @@
 import unittest
-import hashlib
 from argon2 import PasswordHasher
 import mongomock
 import sys
@@ -10,6 +9,11 @@ mongo_patcher.start()
 
 import webserver
 from webserver import app, hash_password, verify_password, db
+
+# Legacy ongezouten SHA-256 van het wachtwoord "password" (vaste fixture).
+LEGACY_PASSWORD = "password"
+LEGACY_STYLE_HASH = "5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8"
+
 
 class TestAuthArgon2(unittest.TestCase):
 
@@ -31,17 +35,10 @@ class TestAuthArgon2(unittest.TestCase):
         is_valid_wrong, _ = verify_password(hashed, "WrongPassword")
         self.assertFalse(is_valid_wrong)
 
-    def test_legacy_sha256_verify_and_rehash(self):
-        password = "LegacyPassword456!"
-        # codeql[py/weak-sensitive-data-hashing] : testfixture voor legacy sha256-migratie
-        legacy_hash = hashlib.sha256(password.encode()).hexdigest()
-
-        is_valid, needs_rehash = verify_password(legacy_hash, password)
-        self.assertTrue(is_valid)
-        self.assertTrue(needs_rehash)
-
-        is_valid_wrong, _ = verify_password(legacy_hash, "WrongPassword")
-        self.assertFalse(is_valid_wrong)
+    def test_legacy_sha256_hash_is_rejected(self):
+        """Ongezouten legacy SHA-256-hashes worden niet meer geaccepteerd, ook niet met het juiste wachtwoord."""
+        self.assertEqual(verify_password(LEGACY_STYLE_HASH, LEGACY_PASSWORD), (False, False))
+        self.assertEqual(verify_password(LEGACY_STYLE_HASH, "WrongPassword"), (False, False))
 
     def test_invalid_and_empty_passwords(self):
         self.assertEqual(verify_password(None, "pass"), (False, False))
@@ -69,57 +66,43 @@ class TestAuthArgon2(unittest.TestCase):
 
         db.users.delete_many({"username": "testuser_argon2"})
 
-    def test_legacy_user_login_migration(self):
+    def test_legacy_user_login_rejected(self):
         db.users.delete_many({"username": "legacy_user"})
-
-        password = "LegacyUserSecret"
-        # codeql[py/weak-sensitive-data-hashing] : testfixture voor legacy sha256-migratie
-        legacy_hash = hashlib.sha256(password.encode()).hexdigest()
-
         db.users.insert_one({
             'username': 'legacy_user',
-            'password': legacy_hash,
+            'password': LEGACY_STYLE_HASH,
             'role': 'user'
         })
 
-        # Pre-login check: password is legacy SHA-256
-        user_before = db.users.find_one({"username": "legacy_user"})
-        self.assertEqual(user_before['password'], legacy_hash)
-
-        # Login triggers auto-upgrade to Argon2
         login_resp = self.app.post('/login', json={
             'username': 'legacy_user',
-            'password': password
+            'password': LEGACY_PASSWORD
         })
-        self.assertEqual(login_resp.status_code, 200)
+        self.assertEqual(login_resp.status_code, 401)
 
-        # Post-login check: password is now Argon2 hash
+        # De opgeslagen hash wordt niet stilletjes aangepast.
         user_after = db.users.find_one({"username": "legacy_user"})
-        self.assertTrue(user_after['password'].startswith("$argon2"))
+        self.assertEqual(user_after['password'], LEGACY_STYLE_HASH)
 
         db.users.delete_many({"username": "legacy_user"})
 
-    def test_admin_legacy_login_migration(self):
+    def test_admin_legacy_login_rejected(self):
         db.users.delete_many({"username": "admin_legacy"})
-
-        password = "AdminLegacySecret"
-        # codeql[py/weak-sensitive-data-hashing] : testfixture voor legacy sha256-migratie
-        legacy_hash = hashlib.sha256(password.encode()).hexdigest()
-
         db.users.insert_one({
             'username': 'admin_legacy',
-            'password': legacy_hash,
+            'password': LEGACY_STYLE_HASH,
             'role': 'admin'
         })
 
         login_resp = self.app.post('/admin/login', json={
             'username': 'admin_legacy',
-            'password': password
+            'password': LEGACY_PASSWORD
         })
-        self.assertEqual(login_resp.status_code, 200)
+        self.assertEqual(login_resp.status_code, 401)
 
+        # De opgeslagen hash wordt niet stilletjes aangepast.
         user_after = db.users.find_one({"username": "admin_legacy"})
-        self.assertTrue(user_after['password'].startswith("$argon2"))
+        self.assertEqual(user_after['password'], LEGACY_STYLE_HASH)
 
         db.users.delete_many({"username": "admin_legacy"})
 
@@ -214,6 +197,45 @@ class TestAuthArgon2(unittest.TestCase):
         mock_run.assert_has_calls(expected_calls, any_order=False)
 
         db.users.delete_many({"username": "admin_test"})
+
+    @patch('webserver._restart_server_soon')
+    @patch('subprocess.run')
+    @patch('os._exit')
+    def test_admin_apply_beta_commit_uses_resolved_sha(self, _mock_exit, mock_run, _mock_restart):
+        """Een beta-install checkt de door git geverifieerde SHA uit en weigert ongeldige invoer."""
+        db.users.delete_many({"username": "admin_beta"})
+        db.users.insert_one({
+            'username': 'admin_beta',
+            'password': hash_password('adminpass'),
+            'role': 'admin'
+        })
+        full_sha = "e24c88d5e6489593183622146742bca77ee26aef"
+        mock_process = MagicMock()
+        mock_process.returncode = 0
+        mock_process.stdout = full_sha + "\n"
+        mock_process.stderr = ""
+        mock_run.return_value = mock_process
+
+        with self.app.session_transaction() as sess:
+            sess['user'] = 'admin_beta'
+
+        resp = self.app.post('/admin/update/apply', json={'commit': 'e24c88d', 'pr': 12})
+        self.assertEqual(resp.status_code, 200)
+        mock_run.assert_has_calls([
+            call(['git', 'stash'], capture_output=True, text=True, timeout=60),
+            call(['git', 'fetch', 'origin', 'main'], capture_output=True, text=True, timeout=60),
+            call(['git', 'fetch', 'origin', 'pull/12/head'], capture_output=True, text=True, timeout=60),
+            call(['git', 'rev-parse', '--verify', 'e24c88d^{commit}'], capture_output=True, text=True),
+            call(['git', 'checkout', '-B', 'main', full_sha], capture_output=True, text=True, timeout=60),
+            call(['git', 'reset', '--hard', full_sha], capture_output=True, text=True, timeout=60),
+        ], any_order=False)
+
+        mock_run.reset_mock()
+        bad = self.app.post('/admin/update/apply', json={'commit': '--upload-pack=touch /tmp/x'})
+        self.assertEqual(bad.status_code, 400)
+        mock_run.assert_not_called()
+
+        db.users.delete_many({"username": "admin_beta"})
 
     def test_clear_plugins_user(self):
         db.users.delete_many({"username": "user_clear"})
