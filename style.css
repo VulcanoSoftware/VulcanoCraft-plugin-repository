@@ -393,9 +393,10 @@ body {
   background: white;
   margin-bottom: 2rem;
   box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
-  opacity: 0;
-  transform: translateY(30px);
-  animation: cardAppear 0.8s forwards;
+  /* "backwards" (not "forwards"): the first keyframe hides the card during any
+     animation-delay, but once the entrance is done the animation releases
+     transform/opacity so hover transitions can actually run. */
+  animation: cardAppear 0.8s cubic-bezier(0.2, 0, 0, 1) backwards;
   position: relative;
   will-change: transform, box-shadow;
 }
@@ -451,16 +452,17 @@ body {
 }
 
 .card:hover {
-  transform: translateY(-15px) scale(1.03);
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2);
 }
 
-.card:nth-child(odd):hover {
-  transform: translateY(-15px) scale(1.03) rotate(1deg);
-}
-
-.card:nth-child(even):hover {
-  transform: translateY(-15px) scale(1.03) rotate(-1deg);
+/* Lift plugin and change cards on hover. The hover is detected on the
+   wrapper, which does not move, so the hit area stays under the cursor and
+   the card cannot flicker between hovered and not hovered at its edge. */
+@media (hover: hover) {
+  .plugin-card:hover > .card,
+  :has(> .change-card):hover > .change-card {
+    transform: translateY(-6px);
+  }
 }
 
 .preview-card {
@@ -611,7 +613,6 @@ body {
 }
 
 .change-card:hover {
-  transform: translateY(-6px) scale(1.02);
   box-shadow: 0 15px 35px rgba(23, 162, 184, 0.3);
 }
 
@@ -982,7 +983,7 @@ a.change-meta-link:hover {
   box-shadow: 0 3px 10px rgba(79, 172, 254, 0.25);
   transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   display: inline-block;
-  animation: badgeAppear 0.5s ease-out;
+  animation: badgeAppear 0.5s ease-out backwards;
   margin: 0.3rem;
   position: relative;
   overflow: hidden;
@@ -1045,10 +1046,14 @@ a.change-meta-link:hover {
 }
 
 .version-badge:hover {
-  transform: translateY(-5px) scale(1.1);
+  /* -2px together with scale(1.1) keeps the bottom edge where it was, so a
+     cursor near that edge does not drop out of the hover and back in. */
+  transform: translateY(-2px) scale(1.1);
   box-shadow: 0 12px 25px rgba(79, 172, 254, 0.5);
   background: linear-gradient(135deg, #00c6ff 0%, #0072ff 100%);
-  animation: badgePulse 1.5s infinite;
+  /* Keep badgeAppear in the list: an animation whose name stays in the list
+     is left alone, so leaving the badge no longer replays its pop-in. */
+  animation: badgeAppear 0.5s ease-out backwards, badgePulse 1.5s infinite;
 }
 
 .version-badge:hover::before {
@@ -1892,8 +1897,8 @@ span.text-muted {
   margin-left: 0.8rem;
   font-size: 1.05rem;
   box-shadow: 0 3px 10px rgba(67, 233, 123, 0.25);
-  animation: slideIn 0.5s ease-out;
-  transition: padding 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  animation: slideIn 0.5s ease-out backwards;
+  transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   position: relative;
   overflow: visible;
   /* Allow star to show outside */
@@ -1905,7 +1910,7 @@ span.text-muted {
   /* Consistent height */
   white-space: nowrap;
   /* Prevent text wrapping */
-  will-change: padding, transform, box-shadow, background;
+  will-change: transform, box-shadow;
 }
 
 .author-badge::before {
@@ -1923,24 +1928,23 @@ span.text-muted {
   z-index: 1;
 }
 
+/* The star floats over the top-right corner instead of being inserted
+   into the text: growing the badge on hover shifted its neighbours and
+   could push the badge out from under the cursor. */
 .author-badge::after {
   content: "★";
+  position: absolute;
+  top: -0.55rem;
+  right: -0.35rem;
+  z-index: 2;
+  color: #ffd43b;
+  font-size: 1rem;
+  line-height: 1;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   opacity: 0;
   transform: scale(0) rotate(-180deg);
-  transition: opacity 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55), transform 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55), width 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 0;
-  min-width: 0;
-  max-width: 0;
-  overflow: hidden;
-  margin: 0;
-  padding: 0;
-  line-height: 1;
-  font-size: 1rem;
-  visibility: hidden;
+  transition: opacity 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55), transform 0.5s cubic-bezier(0.68, -0.55, 0.27, 1.55);
+  pointer-events: none;
 }
 
 @keyframes authorBadgeGlow {
@@ -1958,12 +1962,12 @@ span.text-muted {
 }
 
 .author-badge:hover {
-  transform: translateY(0px) scale(1.03);
+  transform: scale(1.03);
   box-shadow: 0 8px 20px rgba(67, 233, 123, 0.4);
   background: linear-gradient(135deg, #2ecc71, #1abc9c);
-  animation: authorBadgeGlow 1s infinite;
-  padding-right: 1.2rem;
-  /* Keep consistent padding */
+  /* Keep slideIn in the list so leaving the badge does not replay it
+     (that slid the badge 20px away and caused a hover flicker loop). */
+  animation: slideIn 0.5s ease-out backwards, authorBadgeGlow 1s infinite;
 }
 
 .author-badge:hover::before {
@@ -1973,14 +1977,6 @@ span.text-muted {
 .author-badge:hover::after {
   opacity: 1;
   transform: scale(1) rotate(0deg);
-  width: 1em;
-  /* Fixed width for star */
-  min-width: 1em;
-  max-width: 1em;
-  overflow: visible;
-  visibility: visible;
-  margin-left: 0.5rem;
-  /* Use gap instead */
 }
 
 @keyframes slideIn {
@@ -2771,9 +2767,7 @@ span.text-muted {
 
 /* Verbeterde hover effecten */
 .card:hover {
-  transform: translateY(-8px) scale(1.02);
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.15);
-  transition: transform 0.35s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.4s cubic-bezier(0.2, 0, 0, 1);
 }
 
 .btn-primary:hover {
@@ -2781,7 +2775,9 @@ span.text-muted {
   transform: translateY(-1px);
 }
 
-.btn-delete:hover {
+/* Wiggle the icon, not the button: an animation on the button itself
+   overrode its hover transform and snapped to it when the wiggle ended. */
+.btn-delete:hover .btn-icon {
   animation: wiggle 0.8s ease-in-out;
 }
 
@@ -2794,13 +2790,10 @@ span.text-muted {
   transition: transform 0.3s ease, box-shadow 0.3s ease;
 }
 
-.plugin-card:hover .plugin-icon {
-  animation: bounce 1s ease-in-out;
-}
-
-.plugin-card:hover .version-badge {
-  animation: pulse 1.5s ease-in-out infinite;
-}
+/* Hovering a card used to swap the icon and every version badge to another
+   animation. That fought their own hover transforms, and on mouse-out it
+   replayed every badge's pop-in from scale(0), so the card visibly jumped.
+   Each element now only reacts to its own hover. */
 
 /* Loading state animaties */
 .loading-state {
@@ -2867,8 +2860,10 @@ span.text-muted {
 }
 
 /* Micro-interacties */
-.form-control:focus {
-  animation: zoomIn 0.3s ease-out;
+/* Inputs used to replay zoomIn (opacity 0, scale 0.5) on every focus,
+   so a field vanished and regrew each time it was clicked. */
+.form-control {
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .modal.show .modal-dialog {
@@ -3187,7 +3182,7 @@ span.text-muted {
   box-shadow: 0 3px 10px rgba(138, 43, 226, 0.25);
   transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   display: inline-block;
-  animation: badgeAppear 0.5s ease-out;
+  animation: badgeAppear 0.5s ease-out backwards;
   margin: 0.3rem;
   position: relative;
   overflow: hidden;
@@ -3196,7 +3191,7 @@ span.text-muted {
 }
 
 .loader-badge:hover {
-  transform: translateY(-5px) scale(1.1);
+  transform: translateY(-2px) scale(1.1);
   box-shadow: 0 12px 25px rgba(138, 43, 226, 0.5);
   background: linear-gradient(135deg, #9400D3 0%, #BA55D3 100%); /* Darker purple on hover */
 }
