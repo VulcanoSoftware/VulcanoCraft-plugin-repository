@@ -386,7 +386,7 @@ body {
 
 /* Card animations */
 .card {
-  transition: transform 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: transform 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275), translate 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   border: none;
   border-radius: 18px;
   overflow: hidden;
@@ -457,11 +457,18 @@ body {
 
 /* Lift plugin and change cards on hover. The hover is detected on the
    wrapper, which does not move, so the hit area stays under the cursor and
-   the card cannot flicker between hovered and not hovered at its edge. */
+   the card cannot flicker between hovered and not hovered at its edge.
+   The lift uses the separate `translate` property, which combines with the
+   entrance animation's `transform` instead of competing with it, so a card
+   that is already hovered when its entrance ends does not snap. Two rules,
+   so browsers without :has() still lift plugin cards. */
 @media (hover: hover) {
-  .plugin-card:hover > .card,
+  .plugin-card:hover > .card {
+    translate: 0 -6px;
+  }
+
   :has(> .change-card):hover > .change-card {
-    transform: translateY(-6px);
+    translate: 0 -6px;
   }
 }
 
@@ -609,7 +616,7 @@ body {
 .change-card {
   border: 1px solid rgba(255, 255, 255, 0.15) !important;
   border-left: 4px solid #17a2b8 !important;
-  transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.4s ease, border-color 0.4s ease;
+  transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), translate 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.4s ease, border-color 0.4s ease;
 }
 
 .change-card:hover {
@@ -981,7 +988,7 @@ a.change-meta-link:hover {
   font-size: 1rem;
   font-weight: 600;
   box-shadow: 0 3px 10px rgba(79, 172, 254, 0.25);
-  transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), translate 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), scale 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   display: inline-block;
   animation: badgeAppear 0.5s ease-out backwards;
   margin: 0.3rem;
@@ -1046,9 +1053,12 @@ a.change-meta-link:hover {
 }
 
 .version-badge:hover {
-  /* -2px together with scale(1.1) keeps the bottom edge where it was, so a
-     cursor near that edge does not drop out of the hover and back in. */
-  transform: translateY(-2px) scale(1.1);
+  /* -2px together with scale 1.1 keeps the bottom edge where it was, so a
+     cursor near that edge does not drop out of the hover and back in.
+     translate/scale (not transform) combine with the badgeAppear entrance,
+     so hovering during the entrance does not snap when it ends. */
+  translate: 0 -2px;
+  scale: 1.1;
   box-shadow: 0 12px 25px rgba(79, 172, 254, 0.5);
   background: linear-gradient(135deg, #00c6ff 0%, #0072ff 100%);
   /* Keep badgeAppear in the list: an animation whose name stays in the list
@@ -1898,7 +1908,7 @@ span.text-muted {
   font-size: 1.05rem;
   box-shadow: 0 3px 10px rgba(67, 233, 123, 0.25);
   animation: slideIn 0.5s ease-out backwards;
-  transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: scale 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   position: relative;
   overflow: visible;
   /* Allow star to show outside */
@@ -1962,7 +1972,7 @@ span.text-muted {
 }
 
 .author-badge:hover {
-  transform: scale(1.03);
+  scale: 1.03;
   box-shadow: 0 8px 20px rgba(67, 233, 123, 0.4);
   background: linear-gradient(135deg, #2ecc71, #1abc9c);
   /* Keep slideIn in the list so leaving the badge does not replay it
@@ -2776,8 +2786,11 @@ span.text-muted {
 }
 
 /* Wiggle the icon, not the button: an animation on the button itself
-   overrode its hover transform and snapped to it when the wiggle ended. */
+   overrode its hover transform and snapped to it when the wiggle ended.
+   transform: none drops the generic .btn:hover .btn-icon scale/rotate, so
+   the icon also rests where the wiggle ends (rotate 0). */
 .btn-delete:hover .btn-icon {
+  transform: none;
   animation: wiggle 0.8s ease-in-out;
 }
 
@@ -2860,11 +2873,9 @@ span.text-muted {
 }
 
 /* Micro-interacties */
-/* Inputs used to replay zoomIn (opacity 0, scale 0.5) on every focus,
-   so a field vanished and regrew each time it was clicked. */
-.form-control {
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
-}
+/* Inputs no longer replay zoomIn (opacity 0, scale 0.5) on every focus,
+   which made a field vanish and regrow each time it was clicked. Their
+   focus transitions come from the .form-control and .search-input rules. */
 
 .modal.show .modal-dialog {
   animation: flipIn 0.6s ease-out;
@@ -3180,7 +3191,7 @@ span.text-muted {
   font-size: 1rem;
   font-weight: 600;
   box-shadow: 0 3px 10px rgba(138, 43, 226, 0.25);
-  transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), translate 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), scale 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   display: inline-block;
   animation: badgeAppear 0.5s ease-out backwards;
   margin: 0.3rem;
@@ -3191,7 +3202,8 @@ span.text-muted {
 }
 
 .loader-badge:hover {
-  transform: translateY(-2px) scale(1.1);
+  translate: 0 -2px;
+  scale: 1.1;
   box-shadow: 0 12px 25px rgba(138, 43, 226, 0.5);
   background: linear-gradient(135deg, #9400D3 0%, #BA55D3 100%); /* Darker purple on hover */
 }
