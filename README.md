@@ -204,6 +204,12 @@ This works for pull requests from forks too: the comment workflow runs in the ba
 docker compose exec app python create_admin.py
 ```
 
+The script asks you to choose the admin password (typed twice, not shown). Leave it empty to use `ADMIN_DEFAULT_PASSWORD` from your `.env` instead; the output always tells you which one applies. Forgot the password? Set a new one with:
+
+```bash
+docker compose exec app python create_admin.py --reset
+```
+
 4. Open the web interface:
 - Application: `http://localhost:8000`
 

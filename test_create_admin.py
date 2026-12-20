@@ -1,0 +1,82 @@
+import io
+import os
+import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
+
+import mongomock
+from argon2 import PasswordHasher
+
+import create_admin
+
+
+class TestCreateAdmin(unittest.TestCase):
+
+    def setUp(self):
+        self.client = mongomock.MongoClient()
+        patcher = patch.object(create_admin, "MongoClient", return_value=self.client)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        env = patch.dict(os.environ, {"MONGO_DB_NAME": "vc_test"}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("ADMIN_DEFAULT_PASSWORD", None)
+        self.users = self.client["vc_test"].users
+
+    def run_script(self, **kwargs):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            result = create_admin.create_admin(**kwargs)
+        return result, out.getvalue()
+
+    def assert_password(self, password):
+        stored = self.users.find_one({"username": "admin"})["password"]
+        self.assertTrue(PasswordHasher().verify(stored, password))
+
+    def test_typed_password_is_used_and_never_printed(self):
+        with patch("getpass.getpass", side_effect=["Geheim123", "Geheim123"]):
+            ok, out = self.run_script(interactive=True)
+        self.assertTrue(ok)
+        self.assert_password("Geheim123")
+        self.assertIn("net hebt ingetypt", out)
+        self.assertNotIn("Geheim123", out)
+
+    def test_mismatch_and_too_short_are_asked_again(self):
+        answers = ["kort", "Geheim123", "Anders123", "Geheim123", "Geheim123"]
+        with patch("getpass.getpass", side_effect=answers):
+            self.run_script(interactive=True)
+        self.assert_password("Geheim123")
+
+    def test_empty_input_falls_back_to_env_password(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "UitDeEnv99"
+        with patch("getpass.getpass", side_effect=[""]):
+            ok, out = self.run_script(interactive=True)
+        self.assert_password("UitDeEnv99")
+        self.assertIn("ADMIN_DEFAULT_PASSWORD", out)
+        self.assertNotIn("UitDeEnv99", out)
+
+    def test_non_interactive_without_env_uses_and_names_default(self):
+        ok, out = self.run_script(interactive=False)
+        self.assert_password("admin123")
+        self.assertIn("Password: admin123", out)
+
+    def test_existing_admin_is_kept_and_reset_is_suggested(self):
+        self.run_script(interactive=False)
+        ok, out = self.run_script(interactive=False)
+        self.assertFalse(ok)
+        self.assertIn("--reset", out)
+        self.assertEqual(self.users.count_documents({"username": "admin"}), 1)
+
+    def test_reset_changes_password_of_existing_admin(self):
+        self.run_script(interactive=False)
+        with patch("getpass.getpass", side_effect=["Nieuw1234", "Nieuw1234"]):
+            ok, out = self.run_script(reset=True, interactive=True)
+        self.assertTrue(ok)
+        self.assertIn("reset", out)
+        self.assertEqual(self.users.count_documents({"username": "admin"}), 1)
+        self.assertEqual(self.users.find_one({"username": "admin"})["role"], "admin")
+        self.assert_password("Nieuw1234")
+
+
+if __name__ == "__main__":
+    unittest.main()
