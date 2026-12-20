@@ -19,7 +19,7 @@ from argon2 import PasswordHasher
 from pymongo import MongoClient
 
 ADMIN_USERNAME = "admin"
-FALLBACK_PASSWORD = "admin123"
+FALLBACK_SECRET = "admin123"  # keep in sync with SOURCE_MESSAGES["default"]
 MIN_LENGTH = 6
 
 ph = PasswordHasher()
@@ -46,17 +46,16 @@ def _prompt_password():
         return first
 
 
-def choose_password(interactive):
-    """Return (password, description of where it comes from)."""
-    if interactive:
-        typed = _prompt_password()
-        if typed is not None:
-            return typed, "het wachtwoord dat je net hebt ingetypt"
-    from_env = os.getenv("ADMIN_DEFAULT_PASSWORD", "").strip()
-    if from_env:
-        return from_env, ("de waarde van ADMIN_DEFAULT_PASSWORD in je .env-bestand "
-                          "(in de map met docker-compose.yml)")
-    return FALLBACK_PASSWORD, f"{FALLBACK_PASSWORD} (standaard, ADMIN_DEFAULT_PASSWORD is niet ingesteld)"
+# Fixed messages, so nothing derived from a password value is ever printed.
+SOURCE_MESSAGES = {
+    "typed": "het wachtwoord dat je net hebt ingetypt",
+    "env": "de waarde van ADMIN_DEFAULT_PASSWORD in je .env-bestand (in de map met docker-compose.yml)",
+    "default": "admin123 (standaard, ADMIN_DEFAULT_PASSWORD is niet ingesteld)",
+}
+
+
+def _env_secret():
+    return os.getenv("ADMIN_DEFAULT_PASSWORD", "").strip()
 
 
 def create_admin(reset=False, interactive=None):
@@ -74,22 +73,23 @@ def create_admin(reset=False, interactive=None):
         print("  docker compose exec app python create_admin.py --reset")
         return False
 
-    password, source = choose_password(interactive)
+    typed = _prompt_password() if interactive else None
+    if typed:
+        source = "typed"
+    elif _env_secret():
+        source = "env"
+    else:
+        source = "default"
+    hashed = hash_password(typed or _env_secret() or FALLBACK_SECRET)
+
     if existing_admin:
-        users_collection.update_one(
-            {"_id": existing_admin["_id"]},
-            {"$set": {"password": hash_password(password)}},
-        )
+        users_collection.update_one({"_id": existing_admin["_id"]}, {"$set": {"password": hashed}})
         print("Admin password reset!")
     else:
-        users_collection.insert_one({
-            "username": ADMIN_USERNAME,
-            "password": hash_password(password),
-            "role": "admin",
-        })
+        users_collection.insert_one({"username": ADMIN_USERNAME, "password": hashed, "role": "admin"})
         print("Admin user created!")
     print(f"Username: {ADMIN_USERNAME}")
-    print(f"Password: {source}")
+    print("Password: " + SOURCE_MESSAGES[source])
     print("Role: admin")
     return True
 
