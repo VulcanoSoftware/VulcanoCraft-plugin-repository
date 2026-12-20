@@ -7,8 +7,9 @@ Run inside the container:
 
 With a terminal attached (the default for `docker compose exec`) you choose
 the password yourself. Leave it empty to use ADMIN_DEFAULT_PASSWORD from the
-.env file instead. The password itself is never printed; the output only says
-where it comes from, so you always know what to log in with.
+.env file instead. If neither is given, nothing is changed: there is no
+built-in fallback password. The password itself is never printed; the output
+only says where it comes from, so you always know what to log in with.
 """
 import argparse
 import getpass
@@ -19,7 +20,6 @@ from argon2 import PasswordHasher
 from pymongo import MongoClient
 
 ADMIN_USERNAME = "admin"
-FALLBACK_SECRET = "admin123"  # keep in sync with SOURCE_MESSAGES["default"]
 MIN_LENGTH = 6
 
 ph = PasswordHasher()
@@ -50,12 +50,13 @@ def _prompt_password():
 SOURCE_MESSAGES = {
     "typed": "het wachtwoord dat je net hebt ingetypt",
     "env": "de waarde van ADMIN_DEFAULT_PASSWORD in je .env-bestand (in de map met docker-compose.yml)",
-    "default": "admin123 (standaard, ADMIN_DEFAULT_PASSWORD is niet ingesteld)",
 }
 
 
 def _env_secret():
-    return os.getenv("ADMIN_DEFAULT_PASSWORD", "").strip()
+    """ADMIN_DEFAULT_PASSWORD exactly as configured, or "" when blank."""
+    value = os.getenv("ADMIN_DEFAULT_PASSWORD", "")
+    return value if value.strip() else ""
 
 
 def create_admin(reset=False, interactive=None):
@@ -79,18 +80,31 @@ def create_admin(reset=False, interactive=None):
     elif _env_secret():
         source = "env"
     else:
-        source = "default"
-    hashed = hash_password(typed or _env_secret() or FALLBACK_SECRET)
+        # No built-in fallback: a well-known default would let anyone log in.
+        print("Geen wachtwoord opgegeven en ADMIN_DEFAULT_PASSWORD is leeg; er is niets gewijzigd.")
+        print("Voer het script uit in een terminal om een wachtwoord te kiezen,")
+        print("of zet ADMIN_DEFAULT_PASSWORD in je .env-bestand.")
+        return False
+    hashed = hash_password(typed or _env_secret())
 
     if existing_admin:
-        users_collection.update_one({"_id": existing_admin["_id"]}, {"$set": {"password": hashed}})
+        # Match on the username, not the _id read before the prompt: the
+        # webserver rewrites the users collection, which gives new _ids.
+        result = users_collection.update_one({"username": ADMIN_USERNAME}, {"$set": {"password": hashed}})
+        if result.matched_count != 1:
+            print("Het admin-account is niet meer gevonden; er is niets gewijzigd. Probeer het opnieuw.")
+            return False
+        role = users_collection.find_one({"username": ADMIN_USERNAME}).get("role", "onbekend")
         print("Admin password reset!")
     else:
         users_collection.insert_one({"username": ADMIN_USERNAME, "password": hashed, "role": "admin"})
+        role = "admin"
         print("Admin user created!")
     print(f"Username: {ADMIN_USERNAME}")
     print("Password: " + SOURCE_MESSAGES[source])
-    print("Role: admin")
+    print(f"Role: {role}")
+    if role != "admin":
+        print("Let op: dit account heeft niet de rol 'admin' en krijgt dus geen toegang tot het adminpaneel.")
     return True
 
 

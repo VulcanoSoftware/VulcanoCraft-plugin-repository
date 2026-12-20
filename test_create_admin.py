@@ -55,12 +55,58 @@ class TestCreateAdmin(unittest.TestCase):
         self.assertIn("ADMIN_DEFAULT_PASSWORD", out)
         self.assertNotIn("UitDeEnv99", out)
 
-    def test_non_interactive_without_env_uses_and_names_default(self):
+    def test_without_typed_or_env_password_nothing_is_stored(self):
         ok, out = self.run_script(interactive=False)
-        self.assert_password("admin123")
-        self.assertIn("Password: admin123", out)
+        self.assertFalse(ok)
+        self.assertIsNone(self.users.find_one({"username": "admin"}))
+        self.assertNotIn("admin123", out)
+
+    def test_blank_env_from_compose_is_not_a_password(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "   "
+        with patch("getpass.getpass", side_effect=[""]):
+            ok, _ = self.run_script(interactive=True)
+        self.assertFalse(ok)
+        self.assertIsNone(self.users.find_one({"username": "admin"}))
+
+    def test_env_password_is_used_exactly(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = " spatie aan de rand "
+        self.run_script(interactive=False)
+        self.assert_password(" spatie aan de rand ")
+
+    def test_reset_without_password_keeps_existing_one(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "Bestaand123"
+        self.run_script(interactive=False)
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = ""
+        ok, _ = self.run_script(reset=True, interactive=False)
+        self.assertFalse(ok)
+        self.assert_password("Bestaand123")
+
+    def test_reset_finds_admin_after_its_id_changed(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "Oud12345"
+        self.run_script(interactive=False)
+
+        def rewrite_users_then_answer(_prompt):
+            # what webserver.save_users does: delete and reinsert without _id
+            docs = list(self.users.find({}, {"_id": 0}))
+            self.users.delete_many({})
+            self.users.insert_many(docs)
+            return "Nieuw1234"
+
+        with patch("getpass.getpass", side_effect=rewrite_users_then_answer):
+            ok, _ = self.run_script(reset=True, interactive=True)
+        self.assertTrue(ok)
+        self.assert_password("Nieuw1234")
+
+    def test_reset_prints_stored_role(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "Oud12345"
+        self.run_script(interactive=False)
+        self.users.update_one({"username": "admin"}, {"$set": {"role": "user"}})
+        ok, out = self.run_script(reset=True, interactive=False)
+        self.assertIn("Role: user", out)
+        self.assertIn("niet de rol 'admin'", out)
 
     def test_existing_admin_is_kept_and_reset_is_suggested(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "Oud12345"
         self.run_script(interactive=False)
         ok, out = self.run_script(interactive=False)
         self.assertFalse(ok)
@@ -68,6 +114,7 @@ class TestCreateAdmin(unittest.TestCase):
         self.assertEqual(self.users.count_documents({"username": "admin"}), 1)
 
     def test_reset_changes_password_of_existing_admin(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "Oud12345"
         self.run_script(interactive=False)
         with patch("getpass.getpass", side_effect=["Nieuw1234", "Nieuw1234"]):
             ok, out = self.run_script(reset=True, interactive=True)
