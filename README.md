@@ -196,7 +196,7 @@ The safest place for a preview is another machine, or this one with your live in
 
 - Use a new, empty folder outside any installation: Compose searches parent folders for a `docker-compose.yml`.
 - Use a freshly generated `.env` from the PR's preview config generator, never a copy of your live `.env` (its database settings and secret key would give the PR's code access to your live data). That `.env` sets its own `COMPOSE_PROJECT_NAME`, keeps the preview image for later commands, and sets `VULCANOCRAFT_PORT` to the generator's *Application port*: pick one other than your live port.
-- Take the compose file from the PR itself. Only compose files from after this change read `VULCANOCRAFT_PORT`; for a pull request with an older one, stop the live installation first.
+- Take the compose file from the PR itself. These steps are written for compose files from after this change (they read `VULCANOCRAFT_PORT` and run `cron` from the image when the folder has no code). An older pull request's compose file can differ (another port, mounts that expect a full checkout), so update such a branch with `main` first, or test it in a full checkout of that branch with the live installation stopped.
 - Open the preview in a private window or another browser profile. Browsers share the cookies of `localhost` across ports, so a normal window would send your live login cookie to the PR's code.
 
 ```bash
