@@ -45,11 +45,16 @@ class TestTargetedUserWrites(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(db.users.count_documents({"username": "w_user"}), 1)
 
+    def user_id(self, username):
+        users = self.app.get('/admin/users').get_json()
+        users = users['users'] if isinstance(users, dict) else users
+        return next(u['id'] for u in users if u['username'] == username)
+
     def test_admin_delete_user_only_removes_that_user(self):
         db.users.insert_many([{"username": "w_user", "password": "x", "role": "user"},
                               {"username": "w_other", "password": "y", "role": "user"}])
         self.admin_session()
-        resp = self.app.delete('/admin/users/w_user')
+        resp = self.app.delete(f'/admin/users/w_user?id={self.user_id("w_user")}')
         self.assertEqual(resp.status_code, 200)
         self.assertIsNone(db.users.find_one({"username": "w_user"}))
         self.assertIsNotNone(db.users.find_one({"username": "w_other"}))
@@ -58,11 +63,31 @@ class TestTargetedUserWrites(unittest.TestCase):
     def test_admin_change_role(self):
         db.users.insert_one({"username": "w_user", "password": "x", "role": "user"})
         self.admin_session()
-        resp = self.app.post('/admin/users/w_user/role', json={'role': 'co-admin'})
+        resp = self.app.post('/admin/users/w_user/role', json={'role': 'co-admin', 'id': self.user_id("w_user")})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(db.users.find_one({"username": "w_user"})["role"], "co-admin")
-        resp = self.app.post('/admin/users/nobody_here/role', json={'role': 'user'})
-        self.assertEqual(resp.status_code, 404)
+
+    def test_admin_actions_need_a_valid_id(self):
+        db.users.insert_one({"username": "w_user", "password": "x", "role": "user"})
+        self.admin_session()
+        self.assertEqual(self.app.post('/admin/users/w_user/role', json={'role': 'admin'}).status_code, 400)
+        self.assertEqual(self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': 'nope'}).status_code, 400)
+        self.assertEqual(self.app.delete('/admin/users/w_user').status_code, 400)
+        self.assertEqual(db.users.find_one({"username": "w_user"})["role"], "user")
+
+    def test_stale_selection_does_not_touch_a_new_account_with_that_name(self):
+        db.users.insert_one({"username": "w_user", "password": "x", "role": "user"})
+        self.admin_session()
+        stale_id = self.user_id("w_user")
+        # The account is deleted and someone registers the same name again.
+        db.users.delete_one({"username": "w_user"})
+        self.app.post('/register', json={'username': 'w_user', 'password': 'Password123!'})
+        resp = self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': stale_id})
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(db.users.find_one({"username": "w_user"})["role"], "user")
+        resp = self.app.delete(f'/admin/users/w_user?id={stale_id}')
+        self.assertEqual(resp.status_code, 409)
+        self.assertIsNotNone(db.users.find_one({"username": "w_user"}))
 
     def test_change_password_does_not_overwrite_a_newer_password(self):
         old_hash = hash_password("Oud12345!")

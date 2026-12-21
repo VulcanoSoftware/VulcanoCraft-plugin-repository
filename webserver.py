@@ -21,6 +21,8 @@ from flask_limiter.util import get_remote_address
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
 from bson.json_util import dumps as bson_dumps, loads as bson_loads
+from bson import ObjectId
+from bson.errors import InvalidId
 
 app = Flask(__name__)
 
@@ -1932,7 +1934,10 @@ def admin_get_users():
     """Haal alle gebruikers op met optionele paginering en zoekfunctie"""
     users = load_users()
     plugins = load_plugins()
-    
+    # The account id lets role changes and deletes target the exact account
+    # shown in the list, not a later account that reuses the username.
+    ids = {d['username']: str(d['_id']) for d in db.users.find({}, {'username': 1})}
+
     search = request.args.get('search', '').strip().lower()
 
     user_data = []
@@ -1943,6 +1948,7 @@ def admin_get_users():
         plugin_count = len([p for p in plugins if p.get('owner') == uname])
         user_data.append({
             'username': uname,
+            'id': ids.get(uname, ''),
             'role': u.get('role', 'user'),
             'plugin_count': plugin_count,
             'discord_webhook_url': u.get('discord_webhook_url', ''),
@@ -2087,17 +2093,33 @@ def admin_delete_category(name):
         return jsonify({'success': True, 'deleted_plugins_count': result.deleted_count})
     return jsonify({'error': 'Fout bij opslaan'}), 500
 
+def _selected_user_filter(username, user_id):
+    """Filter for the account the admin selected: its name and its id.
+
+    Returns None for a missing or malformed id. With the id in the filter a
+    stale selection (the account was deleted and the name registered again)
+    matches nothing instead of hitting the new account."""
+    try:
+        return {'username': username, '_id': ObjectId(str(user_id))}
+    except (InvalidId, TypeError):
+        return None
+
 @app.route('/admin/users/<username>', methods=['DELETE'])
 @require_admin
 def admin_delete_user(username):
     """Verwijder gebruiker"""
     if username == 'admin':
         return jsonify({'error': 'Admin kan niet verwijderd worden'}), 400
-        
+
+    selected = _selected_user_filter(username, request.args.get('id'))
+    if selected is None:
+        return jsonify({'error': 'Ongeldige gebruiker'}), 400
     try:
-        db.users.delete_one({'username': username})
+        result = db.users.delete_one(selected)
     except Exception:
         return jsonify({'error': 'Fout bij verwijderen'}), 500
+    if result.deleted_count == 0:
+        return jsonify({'error': 'Gebruiker niet gevonden of intussen gewijzigd; laad de lijst opnieuw'}), 409
     return jsonify({'success': True})
 
 @app.route('/admin/settings', methods=['GET'])
@@ -2119,18 +2141,21 @@ def admin_update_settings():
 @require_admin
 def admin_change_role(username):
     """Wijzig gebruikersrol"""
-    data = request.get_json()
+    data = request.get_json() or {}
     new_role = data.get('role')
-    
+
     if new_role not in ['user', 'co-admin', 'admin']:
         return jsonify({'error': 'Ongeldige rol'}), 400
-    
+
+    selected = _selected_user_filter(username, data.get('id'))
+    if selected is None:
+        return jsonify({'error': 'Ongeldige gebruiker'}), 400
     try:
-        result = db.users.update_one({'username': username}, {'$set': {'role': new_role}})
+        result = db.users.update_one(selected, {'$set': {'role': new_role}})
     except Exception:
         return jsonify({'error': 'Fout bij opslaan'}), 500
     if result.matched_count == 0:
-        return jsonify({'error': 'Gebruiker niet gevonden'}), 404
+        return jsonify({'error': 'Gebruiker niet gevonden of intussen gewijzigd; laad de lijst opnieuw'}), 409
     return jsonify({'success': True})
 
 @app.route('/admin/plugins', methods=['GET'])

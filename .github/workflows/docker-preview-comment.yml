@@ -82,7 +82,7 @@ jobs:
           Linux/macOS (bash):
 
           ```bash
-          export VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ && docker compose pull app cron && docker compose up -d
+          (export VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ && docker compose pull app cron && docker compose up -d)
           ```
 
           Windows (PowerShell):
