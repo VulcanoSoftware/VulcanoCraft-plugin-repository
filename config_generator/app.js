@@ -52,6 +52,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Store non-standard / additional custom variables loaded from uploaded .env files
   let customEnvVars = {};
+  // The same custom variables exactly as written in the imported file
+  // (quotes included), so a download keeps their meaning.
+  let customEnvRaw = {};
   // Keys the preview block writes itself; left out of the custom section so
   // they appear once.
   const PREVIEW_KEYS = new Set(['COMPOSE_PROJECT_NAME', 'VULCANOCRAFT_PORT', 'VULCANOCRAFT_IMAGE', 'VULANOCRAFT_IMAGE']);
@@ -111,6 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const lines = text.split(/\r?\n/);
     const parsedKV = {};
     const customKV = {};
+    const customRaw = {};
 
     lines.forEach(line => {
       let trimmed = line.trim();
@@ -121,16 +125,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const key = trimmed.substring(0, eqIdx).trim();
       let val = trimmed.substring(eqIdx + 1).trim();
+      const rawVal = val;
 
       if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
         val = val.substring(1, val.length - 1);
       }
 
       parsedKV[key] = val;
-      if (!standardKeys.has(key)) customKV[key] = val;
+      if (!standardKeys.has(key)) {
+        customKV[key] = val;
+        customRaw[key] = rawVal;
+      }
     });
 
-    return { parsedKV, customKV };
+    return { parsedKV, customKV, customRaw };
   }
 
   function applyMongoCredentials(parsedKV) {
@@ -175,8 +183,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function applyEnvToForm(fileName, parsedKV, customKV) {
+  function applyEnvToForm(fileName, parsedKV, customKV, customRaw) {
     customEnvVars = { ...customKV };
+    customEnvRaw = { ...customRaw };
     // VULCANOCRAFT_PORT is the Compose host port; the local run keeps port 5000.
     if (currentDeployMethod !== 'local' && validHostPort(parsedKV['VULCANOCRAFT_PORT'])) {
       elements.appPort.value = parsedKV['VULCANOCRAFT_PORT'];
@@ -205,8 +214,8 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.onload = (e) => {
       try {
         const text = e.target.result;
-        const { parsedKV, customKV } = parseEnvContent(text);
-        applyEnvToForm(file.name, parsedKV, customKV);
+        const { parsedKV, customKV, customRaw } = parseEnvContent(text);
+        applyEnvToForm(file.name, parsedKV, customKV, customRaw);
         showToast(`Successfully loaded configuration from ${file.name}!`);
       } catch (err) {
         showToast('Error reading .env file format', false);
@@ -467,15 +476,6 @@ document.addEventListener('DOMContentLoaded', () => {
     return /^\d{1,5}$/.test(text) && Number(text) >= 1 && Number(text) <= 65535 ? text : null;
   }
 
-  // The importer strips quotes; quote again so $, # and spaces keep their
-  // meaning (single quotes: no interpolation in Compose or python-dotenv).
-  function dotenvValue(value) {
-    if (/^[A-Za-z0-9_.\/:@,+=-]*$/.test(value)) return value;
-    if (!value.includes("'")) return `'${value}'`;
-    // Double quotes only when nothing inside them would be interpreted.
-    return /[$"\\`]/.test(value) ? value : `"${value}"`;
-  }
-
   function isComposeMethod() {
     return currentDeployMethod === 'docker' || currentDeployMethod === 'arm64';
   }
@@ -488,7 +488,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (customKeys.length === 0) return '';
     let text = `\n# Additional / Custom Variables (Preserved from imported .env)\n`;
     customKeys.forEach(k => {
-      text += `${k}=${dotenvValue(customEnvVars[k])}\n`;
+      text += `${k}=${customEnvRaw[k] ?? customEnvVars[k]}\n`;
     });
     return text;
   }
@@ -599,6 +599,7 @@ document.addEventListener('DOMContentLoaded', () => {
   elements.btnClearUpload.addEventListener('click', (e) => {
     e.stopPropagation();
     customEnvVars = {};
+    customEnvRaw = {};
     elements.uploadStatusBadge.classList.add('d-none');
     updateCustomVarsBadge();
     elements.envFileInput.value = '';
