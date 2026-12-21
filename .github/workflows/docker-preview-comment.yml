@@ -95,7 +95,15 @@ jobs:
 
           (Runs in a child process, so your own window keeps its variables.)
 
-          Then open **http://localhost:8000** (or the port in `VULCANOCRAFT_PORT`; one-time admin account: `docker compose exec app python create_admin.py`).
+          Then open **http://localhost:8000** (or the port in `VULCANOCRAFT_PORT`) in a private window. One-time admin account, again without your shell's variables:
+
+          ```bash
+          env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} docker compose exec app python create_admin.py
+          ```
+
+          ```powershell
+          powershell -NoProfile -Command { Get-ChildItem Env: | Where-Object Name -Match '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|GITHUB_TOKEN$|VULCANOCRAFT_PORT$|ENABLE_BACKUPS$|BACKUP_)' | ForEach-Object { Remove-Item "Env:$($_.Name)" }; docker compose exec app python create_admin.py }
+          ```
           EOF
 
           sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__PAGES_URL__|'"$PAGES_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md

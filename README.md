@@ -215,7 +215,7 @@ env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} \
   sh -c 'docker compose pull app cron && docker compose up -d'
 ```
 
-Use the same `env -i PATH="$PATH" HOME="$HOME" docker compose …` form for later commands in that folder (`logs`, `exec`, `down`). `VULANOCRAFT_IMAGE` is the old spelling, read by compose files from before the fix.
+Use the same form for later commands in that folder, such as the admin account: `env -i PATH="$PATH" HOME="$HOME" docker compose exec app python create_admin.py` (likewise `logs` and `down`). `VULANOCRAFT_IMAGE` is the old spelling, read by compose files from before the fix.
 
 This works for pull requests from forks too: the comment workflow runs in the base repository, loads the artifact built by the fork's preview build, and pushes it to GHCR under the same `pr-<PR number>-<commit>` tag. The preview comment on the pull request always contains the exact tag and ready-to-run start commands for both bash and PowerShell.
 
