@@ -71,9 +71,19 @@ class TestTargetedUserWrites(unittest.TestCase):
         db.users.insert_one({"username": "w_user", "password": "x", "role": "user"})
         self.admin_session()
         self.assertEqual(self.app.post('/admin/users/w_user/role', json={'role': 'admin'}).status_code, 400)
-        self.assertEqual(self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': 'nope'}).status_code, 400)
+        self.assertEqual(self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': 'nope'}).status_code, 409)
         self.assertEqual(self.app.delete('/admin/users/w_user').status_code, 400)
         self.assertEqual(db.users.find_one({"username": "w_user"})["role"], "user")
+
+    def test_restored_account_with_string_id_can_be_managed(self):
+        db.users.insert_one({"_id": "legacy-user", "username": "w_user", "password": "x", "role": "user"})
+        self.admin_session()
+        self.assertEqual(self.user_id("w_user"), "legacy-user")
+        resp = self.app.post('/admin/users/w_user/role', json={'role': 'co-admin', 'id': 'legacy-user'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(db.users.find_one({"username": "w_user"})["role"], "co-admin")
+        resp = self.app.delete('/admin/users/w_user?id=legacy-user')
+        self.assertEqual(resp.status_code, 200)
 
     def test_stale_selection_does_not_touch_a_new_account_with_that_name(self):
         db.users.insert_one({"username": "w_user", "password": "x", "role": "user"})

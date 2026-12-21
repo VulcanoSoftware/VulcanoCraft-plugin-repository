@@ -69,7 +69,7 @@ jobs:
 
           To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (pulled in the last step).
 
-          > ⚠️ Use a new, empty folder (or one from an earlier preview test), **not** the folder of a running installation: the preview then gets its own database and its own `.env` secrets.
+          > ⚠️ Use a new, empty folder (or one from an earlier preview test), **not** the folder of a running installation, and a **freshly generated** `.env` (do not import your live `.env`: its database settings and secret key would give this PR's code access to your live data). The generated `.env` gives the preview its own Compose project (`COMPOSE_PROJECT_NAME`), keeps the preview image for later `docker compose` commands, and has `VULCANOCRAFT_PORT` to pick another port if 8000 is in use.
 
           **`docker-compose.yml`** — skip if this test folder already has one. Otherwise grab it from this PR's branch:
 
@@ -93,7 +93,7 @@ jobs:
           $env:VULCANOCRAFT_IMAGE="__IMAGE__:__TAG__"; $env:VULANOCRAFT_IMAGE=$env:VULCANOCRAFT_IMAGE; try { docker compose pull app cron; docker compose up -d } finally { Remove-Item Env:VULCANOCRAFT_IMAGE, Env:VULANOCRAFT_IMAGE }
           ```
 
-          Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
+          Then open **http://localhost:8000** (or the port in `VULCANOCRAFT_PORT`; one-time admin account: `docker compose exec app python create_admin.py`).
           EOF
 
           sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__PAGES_URL__|'"$PAGES_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md

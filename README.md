@@ -190,7 +190,7 @@ The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-reposi
 
 #### Testing a pull request preview image
 
-Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Test it in a new, empty folder, not in the folder of a running installation: that keeps the preview on its own database (`mongo-live-data` in that folder) and its own `.env` secrets. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
+Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Test it in a new, empty folder, not in the folder of a running installation, with a freshly generated `.env` from the PR's preview config generator (never a copy of your live `.env`: its database settings and secret key would give the PR's code access to your live data). That `.env` sets its own `COMPOSE_PROJECT_NAME`, keeps both image variables so later `docker compose` commands in that folder stay on the preview image, and has `VULCANOCRAFT_PORT` to use another port than 8000 next to a running installation. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
 
 ```bash
 # The subshell keeps both variables (the second is the old spelling, for

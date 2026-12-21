@@ -2099,10 +2099,13 @@ def _selected_user_filter(username, user_id):
     Returns None for a missing or malformed id. With the id in the filter a
     stale selection (the account was deleted and the name registered again)
     matches nothing instead of hitting the new account."""
-    try:
-        return {'username': username, '_id': ObjectId(str(user_id))}
-    except (InvalidId, TypeError):
+    if not isinstance(user_id, str) or not user_id:
         return None
+    try:
+        return {'username': username, '_id': ObjectId(user_id)}
+    except InvalidId:
+        # Accounts restored from an older backup can have a non-ObjectId id.
+        return {'username': username, '_id': user_id}
 
 @app.route('/admin/users/<username>', methods=['DELETE'])
 @require_admin

@@ -10,7 +10,8 @@ services:
     image: ${VULCANOCRAFT_IMAGE:-${VULANOCRAFT_IMAGE:-ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest}}
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      # VULCANOCRAFT_PORT: host port, e.g. for a preview next to a running install.
+      - "${VULCANOCRAFT_PORT:-8000}:8000"
     volumes:
       - ./:/host
     environment:

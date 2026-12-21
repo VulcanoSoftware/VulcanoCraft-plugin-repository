@@ -481,7 +481,12 @@ document.addEventListener('DOMContentLoaded', () => {
     envContent += buildBackupSection(backups, interval);
     envContent += buildCustomSection();
     if (previewContext) {
-      envContent += `# VulcanoCraft PR preview image (added by the PR #${previewContext.pr} preview generator)\n` +
+      envContent += `# VulcanoCraft PR preview (added by the PR #${previewContext.pr} preview generator)\n` +
+        `# Own Compose project: never touches the containers of another install.\n` +
+        `COMPOSE_PROJECT_NAME=vulcanocraft-pr-${previewContext.pr}\n` +
+        `# Host port; change it if 8000 is already used by another install.\n` +
+        `VULCANOCRAFT_PORT=8000\n` +
+        `# Kept here so later docker compose commands in this folder keep the preview image.\n` +
         `VULCANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n` +
         `# Old misspelling, read by docker-compose.yml files from before the fix\n` +
         `VULANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n\n`;
