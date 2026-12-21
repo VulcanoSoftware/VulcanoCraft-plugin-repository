@@ -1948,7 +1948,9 @@ def admin_get_users():
         plugin_count = len([p for p in plugins if p.get('owner') == uname])
         user_data.append({
             'username': uname,
-            'id': str(u['_id']),
+            # Extended JSON keeps the BSON type of the id (ObjectId, or the
+            # string/number id of an account restored from an older backup).
+            'id': bson_dumps(u['_id']),
             'role': u.get('role', 'user'),
             'plugin_count': plugin_count,
             'discord_webhook_url': u.get('discord_webhook_url', ''),
@@ -2096,16 +2098,22 @@ def admin_delete_category(name):
 def _selected_user_filter(username, user_id):
     """Filter for the account the admin selected: its name and its id.
 
-    Returns None for a missing or malformed id. With the id in the filter a
-    stale selection (the account was deleted and the name registered again)
+    user_id is the Extended JSON id from /admin/users, so the id keeps its
+    BSON type: {"$oid": ...} for an ObjectId, a string or a number for an
+    account restored from an older backup. Returns None for a missing or
+    malformed id, and for anything that is not a plain id value (so no
+    query operators or regexes). With the id in the filter a stale
+    selection (the account was deleted and the name registered again)
     matches nothing instead of hitting the new account."""
     if not isinstance(user_id, str) or not user_id:
         return None
     try:
-        return {'username': username, '_id': ObjectId(user_id)}
-    except InvalidId:
-        # Accounts restored from an older backup can have a non-ObjectId id.
-        return {'username': username, '_id': user_id}
+        value = bson_loads(user_id)
+    except Exception:  # malformed JSON or Extended JSON
+        return None
+    if isinstance(value, bool) or not isinstance(value, (ObjectId, str, int, float)):
+        return None
+    return {'username': username, '_id': value}
 
 @app.route('/admin/users/<username>', methods=['DELETE'])
 @require_admin

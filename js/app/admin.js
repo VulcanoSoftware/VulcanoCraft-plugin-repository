@@ -1185,8 +1185,8 @@ class AdminPage {
                         <div>${webhookBadge}</div>
                         ${webhookUrl ? `<div class="small text-muted text-truncate mb-2" style="font-size: 0.75rem;" title="${webhookUrl}">${webhookUrl}</div>` : ''}
                         ${canEdit ? `
-                            <select class="form-select form-select-sm mb-2 user-role-select" data-username="${user.username}" data-user-id="${user.id}">${roleOptions}</select>
-                            <button class="btn btn-danger btn-sm delete-user-btn" data-username="${user.username}" data-user-id="${user.id}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
+                            <select class="form-select form-select-sm mb-2 user-role-select" data-username="${user.username}" data-user-id="${escapeHtml(user.id)}">${roleOptions}</select>
+                            <button class="btn btn-danger btn-sm delete-user-btn" data-username="${user.username}" data-user-id="${escapeHtml(user.id)}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
                         ` : ''}
                     </div>
                 </div>

@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import mongomock
+from bson import ObjectId
 
 mongo_patcher = patch('pymongo.MongoClient', mongomock.MongoClient)
 mongo_patcher.start()
@@ -54,7 +55,7 @@ class TestTargetedUserWrites(unittest.TestCase):
         db.users.insert_many([{"username": "w_user", "password": "x", "role": "user"},
                               {"username": "w_other", "password": "y", "role": "user"}])
         self.admin_session()
-        resp = self.app.delete(f'/admin/users/w_user?id={self.user_id("w_user")}')
+        resp = self.app.delete('/admin/users/w_user', query_string={'id': self.user_id("w_user")})
         self.assertEqual(resp.status_code, 200)
         self.assertIsNone(db.users.find_one({"username": "w_user"}))
         self.assertIsNotNone(db.users.find_one({"username": "w_other"}))
@@ -71,19 +72,49 @@ class TestTargetedUserWrites(unittest.TestCase):
         db.users.insert_one({"username": "w_user", "password": "x", "role": "user"})
         self.admin_session()
         self.assertEqual(self.app.post('/admin/users/w_user/role', json={'role': 'admin'}).status_code, 400)
-        self.assertEqual(self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': 'nope'}).status_code, 409)
+        self.assertEqual(self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': 'nope'}).status_code, 400)
+        # No query operators or regexes in place of an id.
+        for bad in ['{"$ne": null}', '{"$regex": ".*"}', '["x"]', 'true', 'null']:
+            resp = self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': bad})
+            self.assertEqual(resp.status_code, 400, bad)
+            self.assertEqual(self.app.delete('/admin/users/w_user', query_string={'id': bad}).status_code, 400, bad)
         self.assertEqual(self.app.delete('/admin/users/w_user').status_code, 400)
         self.assertEqual(db.users.find_one({"username": "w_user"})["role"], "user")
 
-    def test_restored_account_with_string_id_can_be_managed(self):
-        db.users.insert_one({"_id": "legacy-user", "username": "w_user", "password": "x", "role": "user"})
-        self.admin_session()
-        self.assertEqual(self.user_id("w_user"), "legacy-user")
-        resp = self.app.post('/admin/users/w_user/role', json={'role': 'co-admin', 'id': 'legacy-user'})
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(db.users.find_one({"username": "w_user"})["role"], "co-admin")
-        resp = self.app.delete('/admin/users/w_user?id=legacy-user')
-        self.assertEqual(resp.status_code, 200)
+    def test_restored_accounts_keep_their_id_type(self):
+        # Older backups can hold string or number ids, also ones that look
+        # like an ObjectId; restore keeps them as they are.
+        for stored in ["legacy-user", "0123456789abcdef01234567", 42]:
+            with self.subTest(stored=stored):
+                db.users.delete_many({"username": "w_user"})
+                db.users.insert_one({"_id": stored, "username": "w_user", "password": "x", "role": "user"})
+                self.admin_session()
+                selected = self.user_id("w_user")
+                resp = self.app.post('/admin/users/w_user/role', json={'role': 'co-admin', 'id': selected})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(db.users.find_one({"_id": stored})["role"], "co-admin")
+                resp = self.app.delete('/admin/users/w_user', query_string={'id': selected})
+                self.assertEqual(resp.status_code, 200)
+                self.assertIsNone(db.users.find_one({"_id": stored}))
+
+    def test_stale_selection_across_id_types(self):
+        # A restored string id that looks like an ObjectId must not hit a
+        # new account whose ObjectId has the same hex value, and the other
+        # way round.
+        hex_id = "0123456789abcdef01234567"
+        for old_id, new_id in [(hex_id, ObjectId(hex_id)), (ObjectId(hex_id), hex_id), (42, "42")]:
+            with self.subTest(old=old_id, new=new_id):
+                db.users.delete_many({"username": "w_user"})
+                db.users.insert_one({"_id": old_id, "username": "w_user", "password": "x", "role": "user"})
+                self.admin_session()
+                stale_id = self.user_id("w_user")
+                db.users.delete_one({"_id": old_id})
+                db.users.insert_one({"_id": new_id, "username": "w_user", "password": "x", "role": "user"})
+                resp = self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': stale_id})
+                self.assertEqual(resp.status_code, 409)
+                resp = self.app.delete('/admin/users/w_user', query_string={'id': stale_id})
+                self.assertEqual(resp.status_code, 409)
+                self.assertEqual(db.users.find_one({"_id": new_id})["role"], "user")
 
     def test_stale_selection_does_not_touch_a_new_account_with_that_name(self):
         db.users.insert_one({"username": "w_user", "password": "x", "role": "user"})
@@ -95,7 +126,7 @@ class TestTargetedUserWrites(unittest.TestCase):
         resp = self.app.post('/admin/users/w_user/role', json={'role': 'admin', 'id': stale_id})
         self.assertEqual(resp.status_code, 409)
         self.assertEqual(db.users.find_one({"username": "w_user"})["role"], "user")
-        resp = self.app.delete(f'/admin/users/w_user?id={stale_id}')
+        resp = self.app.delete('/admin/users/w_user', query_string={'id': stale_id})
         self.assertEqual(resp.status_code, 409)
         self.assertIsNotNone(db.users.find_one({"username": "w_user"}))
 
