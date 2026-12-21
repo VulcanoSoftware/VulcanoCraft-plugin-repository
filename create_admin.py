@@ -17,7 +17,7 @@ import os
 import sys
 
 from argon2 import PasswordHasher
-from pymongo import MongoClient
+from pymongo import MongoClient, ReturnDocument
 
 ADMIN_USERNAME = "admin"
 MIN_LENGTH = 6
@@ -53,10 +53,25 @@ SOURCE_MESSAGES = {
 }
 
 
+# Example values shipped in .env.example, the README and the config
+# generator. They are public, so they are never accepted as a password.
+PLACEHOLDER_VALUES = frozenset({
+    "admin123",
+    "a-strong-admin-password",
+    "change-me-strong-admin-password",
+})
+
+
 def _env_secret():
-    """ADMIN_DEFAULT_PASSWORD exactly as configured, or "" when blank."""
+    """ADMIN_DEFAULT_PASSWORD exactly as configured, or "" when blank or a placeholder."""
     value = os.getenv("ADMIN_DEFAULT_PASSWORD", "")
-    return value if value.strip() else ""
+    if not value.strip() or value.strip() in PLACEHOLDER_VALUES:
+        return ""
+    return value
+
+
+def _env_is_placeholder():
+    return os.getenv("ADMIN_DEFAULT_PASSWORD", "").strip() in PLACEHOLDER_VALUES
 
 
 def create_admin(reset=False, interactive=None):
@@ -81,7 +96,9 @@ def create_admin(reset=False, interactive=None):
         source = "env"
     else:
         # No built-in fallback: a well-known default would let anyone log in.
-        print("Geen wachtwoord opgegeven en ADMIN_DEFAULT_PASSWORD is leeg; er is niets gewijzigd.")
+        if _env_is_placeholder():
+            print("ADMIN_DEFAULT_PASSWORD staat nog op een voorbeeldwaarde; die wordt niet gebruikt.")
+        print("Geen bruikbaar wachtwoord opgegeven; er is niets gewijzigd.")
         print("Voer het script uit in een terminal om een wachtwoord te kiezen,")
         print("of zet ADMIN_DEFAULT_PASSWORD in je .env-bestand.")
         return False
@@ -90,11 +107,17 @@ def create_admin(reset=False, interactive=None):
     if existing_admin:
         # Match on the username, not the _id read before the prompt: the
         # webserver rewrites the users collection, which gives new _ids.
-        result = users_collection.update_one({"username": ADMIN_USERNAME}, {"$set": {"password": hashed}})
-        if result.matched_count != 1:
+        # One atomic write that also returns the updated account, so a
+        # rewrite between the update and a separate read cannot break it.
+        updated = users_collection.find_one_and_update(
+            {"username": ADMIN_USERNAME},
+            {"$set": {"password": hashed}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if updated is None:
             print("Het admin-account is niet meer gevonden; er is niets gewijzigd. Probeer het opnieuw.")
             return False
-        role = users_collection.find_one({"username": ADMIN_USERNAME}).get("role", "onbekend")
+        role = updated.get("role", "onbekend")
         print("Admin password reset!")
     else:
         users_collection.insert_one({"username": ADMIN_USERNAME, "password": hashed, "role": "admin"})

@@ -68,6 +68,14 @@ class TestCreateAdmin(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIsNone(self.users.find_one({"username": "admin"}))
 
+    def test_placeholder_env_values_are_refused(self):
+        for placeholder in ("admin123", "a-strong-admin-password", "change-me-strong-admin-password"):
+            os.environ["ADMIN_DEFAULT_PASSWORD"] = placeholder
+            ok, out = self.run_script(interactive=False)
+            self.assertFalse(ok, placeholder)
+            self.assertIn("voorbeeldwaarde", out)
+            self.assertIsNone(self.users.find_one({"username": "admin"}))
+
     def test_env_password_is_used_exactly(self):
         os.environ["ADMIN_DEFAULT_PASSWORD"] = " spatie aan de rand "
         self.run_script(interactive=False)
