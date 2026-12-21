@@ -482,7 +482,7 @@ document.addEventListener('DOMContentLoaded', () => {
     envContent += buildCustomSection();
     if (previewContext) {
       envContent += `# VulcanoCraft PR preview image (added by the PR #${previewContext.pr} preview generator)\n` +
-        `VULANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n\n`;
+        `VULCANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n\n`;
     }
 
     elements.envPreview.textContent = envContent;

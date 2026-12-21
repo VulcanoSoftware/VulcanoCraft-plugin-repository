@@ -82,13 +82,13 @@ jobs:
           Linux/macOS (bash):
 
           ```bash
-          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
+          VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
           ```
 
           Windows (PowerShell):
 
           ```powershell
-          $env:VULANOCRAFT_IMAGE="__IMAGE__:__TAG__"; docker compose pull app cron; docker compose up -d
+          $env:VULCANOCRAFT_IMAGE="__IMAGE__:__TAG__"; docker compose pull app cron; docker compose up -d
           ```
 
           Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
