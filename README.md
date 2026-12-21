@@ -206,6 +206,11 @@ curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-
 # Then save the generator's "Download .env" file into this folder.
 ```
 
+Before starting, check two lines of that `.env`:
+
+- `COMPOSE_PROJECT_NAME` must not be the name of a project that already runs: compare with `docker compose ls`, and pick another name in `.env` if it is taken.
+- Both image lines (`VULCANOCRAFT_IMAGE`, `VULANOCRAFT_IMAGE`) must show the tag from the preview comment. The generator is refreshed shortly after the comment, so a `.env` downloaded right after a new commit can still hold the previous tag; download it again, or correct both lines.
+
 Start it with a clean environment. Variables exported in your shell (such as `MONGO_URI` or `COMPOSE_PROJECT_NAME`) take precedence over `.env`, so `env -i` passes on only what Docker needs plus the image (use the tag from the preview comment):
 
 ```bash
@@ -215,7 +220,7 @@ env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} \
   sh -c 'docker compose pull app cron && docker compose up -d'
 ```
 
-Use the same form for later commands in that folder, such as the admin account: `env -i PATH="$PATH" HOME="$HOME" docker compose exec app python create_admin.py` (likewise `logs` and `down`). `VULANOCRAFT_IMAGE` is the old spelling, read by compose files from before the fix.
+Use the same form for later commands in that folder, such as the admin account: `env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} docker compose exec app python create_admin.py` (likewise `logs` and `down`). `VULANOCRAFT_IMAGE` is the old spelling, read by compose files from before the fix.
 
 This works for pull requests from forks too: the comment workflow runs in the base repository, loads the artifact built by the fork's preview build, and pushes it to GHCR under the same `pr-<PR number>-<commit>` tag. The preview comment on the pull request always contains the exact tag and ready-to-run start commands for both bash and PowerShell.
 
@@ -400,8 +405,9 @@ More details about roles and permissions can be found in `ADMIN_ROLES.md`.
 - `GET /auth-status` – Check authentication status
 - `GET /registration-status` – Check if registration is enabled
 - `GET /admin/users` – Get all users (admin)
-- `DELETE /admin/users/<username>` – Delete a user (admin)
-- `POST /admin/users/<username>/role` – Change a user's role (admin)
+- `DELETE /admin/users/<username>?id=<id>` – Delete a user (admin). `id` is the user's `id` from `GET /admin/users`, passed back unchanged.
+- `POST /admin/users/<username>/role` – Change a user's role (admin). JSON body: `{"role": "...", "id": "<id from GET /admin/users>"}`.
+  Both answer 400 without a valid `id`, and 409 when that account no longer matches (deleted, or the name registered again): reload the list and select the user again.
 - `GET /admin/plugins` – Get all plugins (admin)
 - `DELETE /admin/plugins/<path:url>` – Delete a plugin (admin)
 - `GET /admin/beta/prs` – Get open pull requests for beta updates (admin)

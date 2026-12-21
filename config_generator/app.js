@@ -78,6 +78,8 @@ document.addEventListener('DOMContentLoaded', () => {
     bsToast.show();
   }
 
+  const EXAMPLE_FLASK_KEY = 'a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890';
+
   function generateHexSecret(length = 64) {
     const chars = '0123456789abcdef';
     const array = new Uint8Array(length);
@@ -88,6 +90,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     return result;
   }
+
+  // Fallback for an emptied key field: random, generated once per page load.
+  const defaultFlaskKey = generateHexSecret(64);
 
   function generateAlphanumericSecret(length = 24) {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()_+-=';
@@ -170,7 +175,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function applyEnvToForm(fileName, parsedKV, customKV) {
     customEnvVars = { ...customKV };
-    if (validHostPort(parsedKV['VULCANOCRAFT_PORT'])) elements.appPort.value = parsedKV['VULCANOCRAFT_PORT'];
+    // VULCANOCRAFT_PORT is the Compose host port; the local run keeps port 5000.
+    if (currentDeployMethod !== 'local' && validHostPort(parsedKV['VULCANOCRAFT_PORT'])) {
+      elements.appPort.value = parsedKV['VULCANOCRAFT_PORT'];
+    }
     applyMongoCredentials(parsedKV);
     applyServerAndApiCredentials(parsedKV);
     applyBackupSettings(parsedKV);
@@ -470,7 +478,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const user = elements.mongoUser.value.trim() || 'vulcano_root';
     const pass = elements.mongoPassword.value.trim() || 'change-me-strong-mongo-password';
     const dbName = elements.mongoDbName.value.trim() || 'vulcanocraft';
-    const flaskKey = elements.flaskSecretKey.value.trim() || 'a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890';
+    const flaskKey = elements.flaskSecretKey.value.trim() || defaultFlaskKey;
     const adminPass = elements.adminDefaultPassword.value.trim() || 'change-me-strong-admin-password';
     const cfKey = elements.curseforgeApiKey.value.trim();
     const ghToken = elements.githubToken.value.trim();
@@ -644,6 +652,12 @@ document.addEventListener('DOMContentLoaded', () => {
     document.body.removeChild(link);
     showToast('.env file downloaded!');
   });
+
+  // The page ships with a public example key; replace it with a random one
+  // so a downloaded .env never signs sessions with a key everyone knows.
+  if (!elements.flaskSecretKey.value.trim() || elements.flaskSecretKey.value.trim() === EXAMPLE_FLASK_KEY) {
+    elements.flaskSecretKey.value = defaultFlaskKey;
+  }
 
   // Initial render (after any preview context is loaded)
   loadPreviewContext().then(renderEnv);
