@@ -193,7 +193,9 @@ The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-reposi
 Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
 
 ```bash
-VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-154-f7209a6 docker compose pull app cron && docker compose up -d
+export VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-154-f7209a6
+export VULANOCRAFT_IMAGE=$VULCANOCRAFT_IMAGE  # old spelling, for compose files from before the fix
+docker compose pull app cron && docker compose up -d
 ```
 
 This works for pull requests from forks too: the comment workflow runs in the base repository, loads the artifact built by the fork's preview build, and pushes it to GHCR under the same `pr-<PR number>-<commit>` tag. The preview comment on the pull request always contains the exact tag and ready-to-run start commands for both bash and PowerShell.

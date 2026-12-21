@@ -482,7 +482,9 @@ document.addEventListener('DOMContentLoaded', () => {
     envContent += buildCustomSection();
     if (previewContext) {
       envContent += `# VulcanoCraft PR preview image (added by the PR #${previewContext.pr} preview generator)\n` +
-        `VULCANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n\n`;
+        `VULCANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n` +
+        `# Old misspelling, read by docker-compose.yml files from before the fix\n` +
+        `VULANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n\n`;
     }
 
     elements.envPreview.textContent = envContent;

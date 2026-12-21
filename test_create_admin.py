@@ -76,6 +76,31 @@ class TestCreateAdmin(unittest.TestCase):
             self.assertIn("voorbeeldwaarde", out)
             self.assertIsNone(self.users.find_one({"username": "admin"}))
 
+    def test_typed_placeholder_is_refused_and_asked_again(self):
+        answers = ["admin123", "Geheim123", "Geheim123"]
+        with patch("getpass.getpass", side_effect=answers):
+            ok, out = self.run_script(interactive=True)
+        self.assertTrue(ok)
+        self.assertIn("voorbeeldwachtwoord", out)
+        self.assert_password("Geheim123")
+
+    def test_reset_without_existing_admin_creates_nothing(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "UitDeEnv99"
+        ok, out = self.run_script(reset=True, interactive=False)
+        self.assertFalse(ok)
+        self.assertIsNone(self.users.find_one({"username": "admin"}))
+        self.assertIn("niets gewijzigd", out)
+
+    def test_exit_status(self):
+        os.environ["ADMIN_DEFAULT_PASSWORD"] = "UitDeEnv99"
+        with patch.object(create_admin.sys.stdin, "isatty", return_value=False), redirect_stdout(io.StringIO()):
+            self.assertEqual(create_admin.main(["--reset"]), 1)   # nothing to reset
+            self.assertEqual(create_admin.main([]), 0)            # created
+            self.assertEqual(create_admin.main([]), 0)            # already exists
+            self.assertEqual(create_admin.main(["--reset"]), 0)   # reset
+            os.environ["ADMIN_DEFAULT_PASSWORD"] = ""
+            self.assertEqual(create_admin.main(["--reset"]), 1)   # no password
+
     def test_env_password_is_used_exactly(self):
         os.environ["ADMIN_DEFAULT_PASSWORD"] = " spatie aan de rand "
         self.run_script(interactive=False)
@@ -94,7 +119,7 @@ class TestCreateAdmin(unittest.TestCase):
         self.run_script(interactive=False)
 
         def rewrite_users_then_answer(_prompt):
-            # what webserver.save_users does: delete and reinsert without _id
+            # a full rewrite of the users collection (e.g. a backup restore) gives new _ids
             docs = list(self.users.find({}, {"_id": 0}))
             self.users.delete_many({})
             self.users.insert_many(docs)

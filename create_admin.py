@@ -18,6 +18,7 @@ import sys
 
 from argon2 import PasswordHasher
 from pymongo import MongoClient, ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 ADMIN_USERNAME = "admin"
 MIN_LENGTH = 6
@@ -39,6 +40,9 @@ def _prompt_password():
             return None
         if len(first) < MIN_LENGTH:
             print(f"Te kort: gebruik minstens {MIN_LENGTH} tekens.")
+            continue
+        if first.strip() in PLACEHOLDER_VALUES:
+            print("Dat is een openbaar voorbeeldwachtwoord; kies een ander.")
             continue
         if getpass.getpass("Herhaal wachtwoord: ") != first:
             print("De wachtwoorden komen niet overeen, probeer opnieuw.")
@@ -75,6 +79,9 @@ def _env_is_placeholder():
 
 
 def create_admin(reset=False, interactive=None):
+    """Returns True when the account was created or its password changed,
+    None when the admin already exists and --reset was not given (nothing
+    to do), and False when nothing could be changed."""
     if interactive is None:
         interactive = sys.stdin.isatty()
     mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017")
@@ -87,6 +94,13 @@ def create_admin(reset=False, interactive=None):
         print("Admin user already exists!")
         print("Wachtwoord vergeten? Stel een nieuw in met:")
         print("  docker compose exec app python create_admin.py --reset")
+        return None
+    if reset and not existing_admin:
+        # --reset only recovers an existing account; creating one stays an
+        # explicit step, so an empty lookup is never turned into a new admin.
+        print("Er is nog geen admin-account om te resetten; er is niets gewijzigd.")
+        print("Maak het aan met:")
+        print("  docker compose exec app python create_admin.py")
         return False
 
     typed = _prompt_password() if interactive else None
@@ -120,7 +134,11 @@ def create_admin(reset=False, interactive=None):
         role = updated.get("role", "onbekend")
         print("Admin password reset!")
     else:
-        users_collection.insert_one({"username": ADMIN_USERNAME, "password": hashed, "role": "admin"})
+        try:
+            users_collection.insert_one({"username": ADMIN_USERNAME, "password": hashed, "role": "admin"})
+        except DuplicateKeyError:
+            print("Er is intussen al een admin-account aangemaakt; er is niets gewijzigd.")
+            return False
         role = "admin"
         print("Admin user created!")
     print(f"Username: {ADMIN_USERNAME}")
@@ -136,8 +154,12 @@ def main(argv=None):
     parser.add_argument("--reset", action="store_true",
                         help="stel een nieuw wachtwoord in voor het bestaande admin-account")
     args = parser.parse_args(argv)
-    create_admin(reset=args.reset)
+    result = create_admin(reset=args.reset)
+    # Exit 1 when nothing could be changed, so scripts can tell. An admin
+    # that already exists (without --reset) is not an error: there is
+    # nothing to provision.
+    return 0 if result in (True, None) else 1
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

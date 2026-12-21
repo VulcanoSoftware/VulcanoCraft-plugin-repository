@@ -19,6 +19,7 @@ from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHas
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from pymongo import MongoClient
+from pymongo.errors import DuplicateKeyError
 from bson.json_util import dumps as bson_dumps, loads as bson_loads
 
 app = Flask(__name__)
@@ -324,18 +325,6 @@ def load_users():
     except Exception:
         return []
     
-def save_users(users):
-    """Sla gebruikers op"""
-    try:
-        if not isinstance(users, list):
-            return False
-        db.users.delete_many({})
-        if users:
-            db.users.insert_many(users)
-        return True
-    except Exception:
-        return False
-
 def sanitize_str(val):
     """Ensure value is strictly a string to prevent NoSQL injection."""
     if not isinstance(val, str):
@@ -1091,23 +1080,21 @@ def register():
         if not username or not password:
             return jsonify({'error': 'Gebruikersnaam en wachtwoord zijn vereist'}), 400
         
-        users = load_users()
-        
         # Check of gebruiker al bestaat
-        if any(u['username'] == username for u in users):
+        if db.users.find_one({'username': username}, {'_id': 1}):
             return jsonify({'error': 'Gebruikersnaam bestaat al'}), 400
-        
-        # Voeg nieuwe gebruiker toe
-        users.append({
-            'username': username,
-            'password': hash_password(password),
-            'role': 'user'
-        })
-        
-        if save_users(users):
-            return jsonify({'success': True})
-        else:
-            return jsonify({'error': 'Fout bij opslaan'}), 500
+
+        # Voeg alleen de nieuwe gebruiker toe; de rest van de lijst blijft
+        # onaangeroerd (de unieke index vangt een gelijktijdige dubbele naam).
+        try:
+            db.users.insert_one({
+                'username': username,
+                'password': hash_password(password),
+                'role': 'user'
+            })
+        except DuplicateKeyError:
+            return jsonify({'error': 'Gebruikersnaam bestaat al'}), 400
+        return jsonify({'success': True})
             
     except Exception as e:
         _log_exception('API-actie', e)
@@ -1134,7 +1121,10 @@ def login():
             if is_valid:
                 if needs_rehash:
                     new_hash = hash_password(password)
-                    db.users.update_one({"username": username}, {"$set": {"password": new_hash}})
+                    # Only replace the hash that was just verified, so a
+                    # password changed in the meantime is never overwritten.
+                    db.users.update_one({"username": username, "password": user.get('password')},
+                                        {"$set": {"password": new_hash}})
                 session['user'] = user['username']
                 return jsonify({'success': True, 'language': user.get('language', 'nl')})
 
@@ -1176,7 +1166,12 @@ def change_password():
 
         # Update het wachtwoord met nieuw Argon2 hash
         new_hash = hash_password(new_password)
-        result = db.users.update_one({"username": user['username']}, {"$set": {"password": new_hash}})
+        # Match the hash the old password was checked against: if the
+        # password changed in the meantime, nothing is overwritten.
+        result = db.users.update_one({"username": user['username'], "password": user.get('password')},
+                                     {"$set": {"password": new_hash}})
+        if result.matched_count == 0:
+            return jsonify({'error': 'Je wachtwoord is intussen gewijzigd. Probeer het opnieuw.'}), 409
         if result.modified_count > 0 or result.matched_count > 0:
             return jsonify({'success': True, 'message': 'Wachtwoord succesvol gewijzigd'})
         else:
@@ -1907,7 +1902,9 @@ def admin_login():
                 return jsonify({'error': 'Dit account heeft geen beheerdersrechten (admin/co-admin)'}), 403
             if needs_rehash:
                 new_hash = hash_password(password)
-                db.users.update_one({"username": username}, {"$set": {"password": new_hash}})
+                # Only replace the hash that was just verified.
+                db.users.update_one({"username": username, "password": user.get('password')},
+                                    {"$set": {"password": new_hash}})
             session['user'] = username
             return jsonify({'success': True, 'role': user.get('role')})
 
@@ -2097,12 +2094,11 @@ def admin_delete_user(username):
     if username == 'admin':
         return jsonify({'error': 'Admin kan niet verwijderd worden'}), 400
         
-    users = load_users()
-    users = [u for u in users if u['username'] != username]
-    
-    if save_users(users):
-        return jsonify({'success': True})
-    return jsonify({'error': 'Fout bij verwijderen'}), 500
+    try:
+        db.users.delete_one({'username': username})
+    except Exception:
+        return jsonify({'error': 'Fout bij verwijderen'}), 500
+    return jsonify({'success': True})
 
 @app.route('/admin/settings', methods=['GET'])
 @require_admin
@@ -2129,17 +2125,13 @@ def admin_change_role(username):
     if new_role not in ['user', 'co-admin', 'admin']:
         return jsonify({'error': 'Ongeldige rol'}), 400
     
-    users = load_users()
-    user = next((u for u in users if u['username'] == username), None)
-    
-    if not user:
+    try:
+        result = db.users.update_one({'username': username}, {'$set': {'role': new_role}})
+    except Exception:
+        return jsonify({'error': 'Fout bij opslaan'}), 500
+    if result.matched_count == 0:
         return jsonify({'error': 'Gebruiker niet gevonden'}), 404
-    
-    user['role'] = new_role
-    
-    if save_users(users):
-        return jsonify({'success': True})
-    return jsonify({'error': 'Fout bij opslaan'}), 500
+    return jsonify({'success': True})
 
 @app.route('/admin/plugins', methods=['GET'])
 @require_co_admin
