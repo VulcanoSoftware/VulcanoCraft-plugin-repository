@@ -4,10 +4,10 @@ services:
     # Published by GitHub Actions (linux/amd64 + linux/arm64). Run
     # `docker compose pull app` to use the prebuilt image, or
     # `docker compose build app` to build it locally. Set VULCANOCRAFT_IMAGE
-    # to test a PR preview tag instead. app and cron must use the same image;
-    # VULANOCRAFT_IMAGE (an old misspelling from earlier preview comments) is
-    # still accepted as a fallback.
-    image: ${VULCANOCRAFT_IMAGE:-${VULANOCRAFT_IMAGE:-ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest}}
+    # to test a PR preview tag instead (cron follows it). The live app never
+    # reads the old misspelling VULANOCRAFT_IMAGE, which older files used for
+    # cron only, so a leftover value cannot switch the app's image.
+    image: ${VULCANOCRAFT_IMAGE:-ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest}
     restart: unless-stopped
     ports:
       # VULCANOCRAFT_PORT: host port, e.g. for a preview next to a running install.

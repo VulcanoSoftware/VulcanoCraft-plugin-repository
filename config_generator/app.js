@@ -182,6 +182,10 @@ document.addEventListener('DOMContentLoaded', () => {
     applyMongoCredentials(parsedKV);
     applyServerAndApiCredentials(parsedKV);
     applyBackupSettings(parsedKV);
+    // Never carry the public example key from an imported .env into a download.
+    if (elements.flaskSecretKey.value.trim() === EXAMPLE_FLASK_KEY) {
+      elements.flaskSecretKey.value = defaultFlaskKey;
+    }
     updateCustomVarsBadge();
 
     const totalCount = Object.keys(parsedKV).length;
@@ -461,8 +465,15 @@ document.addEventListener('DOMContentLoaded', () => {
     return /^\d{1,5}$/.test(text) && Number(text) >= 1 && Number(text) <= 65535 ? text : null;
   }
 
+  function isComposeMethod() {
+    return currentDeployMethod === 'docker' || currentDeployMethod === 'arm64';
+  }
+
   function buildCustomSection() {
-    const customKeys = Object.keys(customEnvVars).filter(k => !(previewContext && PREVIEW_KEYS.has(k)));
+    // For Docker, VULCANOCRAFT_PORT comes from the Application port field, so the
+    // exported port always matches the instructions.
+    const customKeys = Object.keys(customEnvVars).filter(k =>
+      !(previewContext && PREVIEW_KEYS.has(k)) && !(isComposeMethod() && k === 'VULCANOCRAFT_PORT'));
     if (customKeys.length === 0) return '';
     let text = `\n# Additional / Custom Variables (Preserved from imported .env)\n`;
     customKeys.forEach(k => {
@@ -478,7 +489,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const user = elements.mongoUser.value.trim() || 'vulcano_root';
     const pass = elements.mongoPassword.value.trim() || 'change-me-strong-mongo-password';
     const dbName = elements.mongoDbName.value.trim() || 'vulcanocraft';
-    const flaskKey = elements.flaskSecretKey.value.trim() || defaultFlaskKey;
+    const typedFlaskKey = elements.flaskSecretKey.value.trim();
+    const flaskKey = typedFlaskKey && typedFlaskKey !== EXAMPLE_FLASK_KEY ? typedFlaskKey : defaultFlaskKey;
     const adminPass = elements.adminDefaultPassword.value.trim() || 'change-me-strong-admin-password';
     const cfKey = elements.curseforgeApiKey.value.trim();
     const ghToken = elements.githubToken.value.trim();
@@ -498,6 +510,13 @@ document.addEventListener('DOMContentLoaded', () => {
     envContent += buildApiSection(cfKey, ghToken);
     envContent += buildBackupSection(backups, interval);
     envContent += buildCustomSection();
+    if (!previewContext && isComposeMethod()) {
+      const hostPort = validHostPort(elements.appPort.value) || '8000';
+      if (hostPort !== '8000' || 'VULCANOCRAFT_PORT' in customEnvVars) {
+        envContent += `\n# Host port for docker compose (the Application port above)\n` +
+          `VULCANOCRAFT_PORT=${hostPort}\n`;
+      }
+    }
     if (previewContext) {
       // Keep a project name from an imported preview .env, so regenerating
       // does not switch later commands to another Compose project.
