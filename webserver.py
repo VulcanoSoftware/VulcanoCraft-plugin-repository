@@ -22,7 +22,6 @@ from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
 from bson.json_util import dumps as bson_dumps, loads as bson_loads
 from bson import ObjectId
-from bson.errors import InvalidId
 
 app = Flask(__name__)
 
