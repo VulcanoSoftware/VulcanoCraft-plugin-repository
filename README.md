@@ -190,7 +190,18 @@ The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-reposi
 
 #### Testing a pull request preview image
 
-Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Test it in a new, empty folder, not in the folder of a running installation, with a freshly generated `.env` from the PR's preview config generator (never a copy of your live `.env`: its database settings and secret key would give the PR's code access to your live data). That `.env` sets its own `COMPOSE_PROJECT_NAME`, keeps both image variables so later `docker compose` commands in that folder stay on the preview image, and has `VULCANOCRAFT_PORT` to use another port than 8000 next to a running installation. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
+Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Test it in a new, empty folder, not in the folder of a running installation, with a freshly generated `.env` from the PR's preview config generator (never a copy of your live `.env`: its database settings and secret key would give the PR's code access to your live data). That `.env` sets its own `COMPOSE_PROJECT_NAME`, keeps both image variables so later `docker compose` commands in that folder stay on the preview image, and has `VULCANOCRAFT_PORT` to use another port than 8000 next to a running installation.
+
+Prepare the folder first (Compose searches parent folders for a `docker-compose.yml`, so create it outside any existing installation and put both files in it before running anything):
+
+```bash
+mkdir ~/vulcanocraft-pr-154 && cd ~/vulcanocraft-pr-154
+curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml
+# Then open the PR's preview config generator (linked in the preview comment)
+# and save its "Download .env" file into this folder.
+```
+
+Then start the preview image (the commands below also set the image variables, in case your `.env` lacks them):
 
 ```bash
 # The subshell keeps both variables (the second is the old spelling, for
