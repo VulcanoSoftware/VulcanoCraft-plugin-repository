@@ -190,7 +190,7 @@ The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-reposi
 
 #### Testing a pull request preview image
 
-Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
+Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Test it in a new, empty folder, not in the folder of a running installation: that keeps the preview on its own database (`mongo-live-data` in that folder) and its own `.env` secrets. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
 
 ```bash
 # The subshell keeps both variables (the second is the old spelling, for
@@ -210,7 +210,7 @@ This works for pull requests from forks too: the comment workflow runs in the ba
 docker compose exec app python create_admin.py
 ```
 
-The script asks you to choose the admin password (typed twice, not shown). Leave it empty to use `ADMIN_DEFAULT_PASSWORD` from your `.env` instead; the output always tells you which one applies. If neither is set, nothing is changed (there is no built-in default password). Forgot the password? Set a new one with:
+The script asks you to choose the admin password (typed twice, not shown). Leave it empty to use `ADMIN_DEFAULT_PASSWORD` from your `.env` instead; the output always tells you which one applies. The container reads `.env` when it is created: after changing `ADMIN_DEFAULT_PASSWORD`, run `docker compose up -d` first (it recreates the app container), or simply type the new password at the prompt. If neither is set, nothing is changed (there is no built-in default password). Forgot the password? Set a new one with:
 
 ```bash
 docker compose exec app python create_admin.py --reset

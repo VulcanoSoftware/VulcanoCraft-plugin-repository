@@ -69,13 +69,15 @@ jobs:
 
           To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (pulled in the last step).
 
-          **`docker-compose.yml`** — skip if you already have one (e.g. from a clone or an earlier test). Otherwise grab it from this PR's branch:
+          > ⚠️ Use a new, empty folder (or one from an earlier preview test), **not** the folder of a running installation: the preview then gets its own database and its own `.env` secrets.
+
+          **`docker-compose.yml`** — skip if this test folder already has one. Otherwise grab it from this PR's branch:
 
           ```bash
           curl -sLO __COMPOSE_URL__
           ```
 
-          **`.env`** — skip if you already have one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR).
+          **`.env`** — skip if this test folder already has one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR).
 
           **Start the stack** (pulls the preview image `__IMAGE__:__TAG__` straight from GHCR):
 

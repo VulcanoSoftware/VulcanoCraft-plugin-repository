@@ -1932,11 +1932,11 @@ def admin_check_session():
 @require_co_admin
 def admin_get_users():
     """Haal alle gebruikers op met optionele paginering en zoekfunctie"""
-    users = load_users()
+    # Read each account with its id in one query (never the password): the
+    # id lets role changes and deletes target the exact account shown here,
+    # not a later account that reuses the username.
+    users = list(db.users.find({}, {'password': 0}))
     plugins = load_plugins()
-    # The account id lets role changes and deletes target the exact account
-    # shown in the list, not a later account that reuses the username.
-    ids = {d['username']: str(d['_id']) for d in db.users.find({}, {'username': 1})}
 
     search = request.args.get('search', '').strip().lower()
 
@@ -1948,7 +1948,7 @@ def admin_get_users():
         plugin_count = len([p for p in plugins if p.get('owner') == uname])
         user_data.append({
             'username': uname,
-            'id': ids.get(uname, ''),
+            'id': str(u['_id']),
             'role': u.get('role', 'user'),
             'plugin_count': plugin_count,
             'discord_webhook_url': u.get('discord_webhook_url', ''),
