@@ -79,6 +79,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const EXAMPLE_FLASK_KEY = 'a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890';
+  // Published keys (this page's example and .env.example): never export them.
+  const PUBLIC_FLASK_KEYS = new Set([EXAMPLE_FLASK_KEY, 'change-me-strong-flask-secret-key']);
 
   function generateHexSecret(length = 64) {
     const chars = '0123456789abcdef';
@@ -183,7 +185,7 @@ document.addEventListener('DOMContentLoaded', () => {
     applyServerAndApiCredentials(parsedKV);
     applyBackupSettings(parsedKV);
     // Never carry the public example key from an imported .env into a download.
-    if (elements.flaskSecretKey.value.trim() === EXAMPLE_FLASK_KEY) {
+    if (PUBLIC_FLASK_KEYS.has(elements.flaskSecretKey.value.trim())) {
       elements.flaskSecretKey.value = defaultFlaskKey;
     }
     updateCustomVarsBadge();
@@ -465,6 +467,15 @@ document.addEventListener('DOMContentLoaded', () => {
     return /^\d{1,5}$/.test(text) && Number(text) >= 1 && Number(text) <= 65535 ? text : null;
   }
 
+  // The importer strips quotes; quote again so $, # and spaces keep their
+  // meaning (single quotes: no interpolation in Compose or python-dotenv).
+  function dotenvValue(value) {
+    if (/^[A-Za-z0-9_.\/:@,+=-]*$/.test(value)) return value;
+    if (!value.includes("'")) return `'${value}'`;
+    // Double quotes only when nothing inside them would be interpreted.
+    return /[$"\\`]/.test(value) ? value : `"${value}"`;
+  }
+
   function isComposeMethod() {
     return currentDeployMethod === 'docker' || currentDeployMethod === 'arm64';
   }
@@ -477,7 +488,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (customKeys.length === 0) return '';
     let text = `\n# Additional / Custom Variables (Preserved from imported .env)\n`;
     customKeys.forEach(k => {
-      text += `${k}=${customEnvVars[k]}\n`;
+      text += `${k}=${dotenvValue(customEnvVars[k])}\n`;
     });
     return text;
   }
@@ -490,7 +501,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pass = elements.mongoPassword.value.trim() || 'change-me-strong-mongo-password';
     const dbName = elements.mongoDbName.value.trim() || 'vulcanocraft';
     const typedFlaskKey = elements.flaskSecretKey.value.trim();
-    const flaskKey = typedFlaskKey && typedFlaskKey !== EXAMPLE_FLASK_KEY ? typedFlaskKey : defaultFlaskKey;
+    const flaskKey = typedFlaskKey && !PUBLIC_FLASK_KEYS.has(typedFlaskKey) ? typedFlaskKey : defaultFlaskKey;
     const adminPass = elements.adminDefaultPassword.value.trim() || 'change-me-strong-admin-password';
     const cfKey = elements.curseforgeApiKey.value.trim();
     const ghToken = elements.githubToken.value.trim();
@@ -674,7 +685,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // The page ships with a public example key; replace it with a random one
   // so a downloaded .env never signs sessions with a key everyone knows.
-  if (!elements.flaskSecretKey.value.trim() || elements.flaskSecretKey.value.trim() === EXAMPLE_FLASK_KEY) {
+  if (!elements.flaskSecretKey.value.trim() || PUBLIC_FLASK_KEYS.has(elements.flaskSecretKey.value.trim())) {
     elements.flaskSecretKey.value = defaultFlaskKey;
   }
 

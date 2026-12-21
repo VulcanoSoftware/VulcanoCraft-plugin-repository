@@ -210,6 +210,7 @@ Before starting, check two lines of that `.env`:
 
 - `COMPOSE_PROJECT_NAME` must not be the name of a project that already runs: compare with `docker compose ls`, and pick another name in `.env` if it is taken.
 - Both image lines (`VULCANOCRAFT_IMAGE`, `VULANOCRAFT_IMAGE`) must show the tag from the preview comment. The generator is refreshed shortly after the comment, so a `.env` downloaded right after a new commit can still hold the previous tag; download it again, or correct both lines.
+- `FLASK_SECRET_KEY` must be your own random value. A `.env` reused from an older preview can still hold a published example key; download a fresh `.env` or replace the key (for example with `openssl rand -hex 32`).
 
 Start it with a clean environment. Variables exported in your shell (such as `MONGO_URI` or `COMPOSE_PROJECT_NAME`) take precedence over `.env`, so `env -i` passes on only what Docker needs plus the image (use the tag from the preview comment):
 
@@ -220,7 +221,7 @@ env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} \
   sh -c 'docker compose pull app cron && docker compose up -d'
 ```
 
-Use the same form for later commands in that folder, such as the admin account: `env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} docker compose exec app python create_admin.py` (likewise `logs` and `down`). `VULANOCRAFT_IMAGE` is the old spelling, read by compose files from before the fix.
+Use the same form for later commands in that folder, such as the admin account: `env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} docker compose exec app python create_admin.py` (likewise `logs` and `down`). `VULANOCRAFT_IMAGE` is the old cron-only spelling; it still pins cron, so keep it on the same tag.
 
 This works for pull requests from forks too: the comment workflow runs in the base repository, loads the artifact built by the fork's preview build, and pushes it to GHCR under the same `pr-<PR number>-<commit>` tag. The preview comment on the pull request always contains the exact tag and ready-to-run start commands for both bash and PowerShell.
 
