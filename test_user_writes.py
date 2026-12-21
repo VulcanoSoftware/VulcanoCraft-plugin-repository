@@ -3,11 +3,21 @@ password set elsewhere at the same time (create_admin.py --reset) survives."""
 import unittest
 from unittest.mock import patch
 
-import mongomock
-from bson import ObjectId
+import os
 
-mongo_patcher = patch('pymongo.MongoClient', mongomock.MongoClient)
-mongo_patcher.start()
+import mongomock
+from bson import ObjectId, Int64
+
+# Set TEST_MONGO_URI (and MONGO_URI to the same throwaway server) to run these
+# tests against a real MongoDB, e.g. mongo:4.4.18 as in docker-compose.yml.
+REAL_MONGO = bool(os.getenv("TEST_MONGO_URI"))
+if not REAL_MONGO:
+    mongo_patcher = patch('pymongo.MongoClient', mongomock.MongoClient)
+    mongo_patcher.start()
+# mongomock does not store Int64 as a BSON long, so the long cases need a real
+# server.
+LONG_IDS = [Int64(42), Int64(2**40)] if REAL_MONGO else []
+LONG_PAIRS = [(Int64(42), 42), (42, Int64(42)), (Int64(42), 42.0)] if REAL_MONGO else []
 
 import webserver  # noqa: E402
 from webserver import app, db, hash_password, verify_password  # noqa: E402
@@ -84,7 +94,7 @@ class TestTargetedUserWrites(unittest.TestCase):
     def test_restored_accounts_keep_their_id_type(self):
         # Older backups can hold string or number ids, also ones that look
         # like an ObjectId; restore keeps them as they are.
-        for stored in ["legacy-user", "0123456789abcdef01234567", 42]:
+        for stored in ["legacy-user", "0123456789abcdef01234567", 42, 42.5] + LONG_IDS:
             with self.subTest(stored=stored):
                 db.users.delete_many({"username": "w_user"})
                 db.users.insert_one({"_id": stored, "username": "w_user", "password": "x", "role": "user"})
@@ -100,9 +110,10 @@ class TestTargetedUserWrites(unittest.TestCase):
     def test_stale_selection_across_id_types(self):
         # A restored string id that looks like an ObjectId must not hit a
         # new account whose ObjectId has the same hex value, and the other
-        # way round.
+        # way round. MongoDB compares numbers by value, so 42 and 42.0 must
+        # not be taken for the same account either.
         hex_id = "0123456789abcdef01234567"
-        for old_id, new_id in [(hex_id, ObjectId(hex_id)), (ObjectId(hex_id), hex_id), (42, "42")]:
+        for old_id, new_id in [(hex_id, ObjectId(hex_id)), (ObjectId(hex_id), hex_id), (42, "42"), (42, 42.0), (42.0, 42)] + LONG_PAIRS:
             with self.subTest(old=old_id, new=new_id):
                 db.users.delete_many({"username": "w_user"})
                 db.users.insert_one({"_id": old_id, "username": "w_user", "password": "x", "role": "user"})

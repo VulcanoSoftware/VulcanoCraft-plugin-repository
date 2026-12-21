@@ -21,7 +21,8 @@ from flask_limiter.util import get_remote_address
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
 from bson.json_util import dumps as bson_dumps, loads as bson_loads
-from bson import ObjectId
+from bson import ObjectId, Int64
+from bson.json_util import CANONICAL_JSON_OPTIONS
 
 app = Flask(__name__)
 
@@ -1947,9 +1948,10 @@ def admin_get_users():
         plugin_count = len([p for p in plugins if p.get('owner') == uname])
         user_data.append({
             'username': uname,
-            # Extended JSON keeps the BSON type of the id (ObjectId, or the
-            # string/number id of an account restored from an older backup).
-            'id': bson_dumps(u['_id']),
+            # Canonical Extended JSON keeps the exact BSON type of the id
+            # (ObjectId, or the string/int/long/double id of an account
+            # restored from an older backup).
+            'id': bson_dumps(u['_id'], json_options=CANONICAL_JSON_OPTIONS),
             'role': u.get('role', 'user'),
             'plugin_count': plugin_count,
             'discord_webhook_url': u.get('discord_webhook_url', ''),
@@ -2094,25 +2096,46 @@ def admin_delete_category(name):
         return jsonify({'success': True, 'deleted_plugins_count': result.deleted_count})
     return jsonify({'error': 'Fout bij opslaan'}), 500
 
+def _bson_id_type(value):
+    """The BSON type alias of a plain id value, or None for anything else
+    (query operators, regexes, lists, booleans, null)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, ObjectId):
+        return 'objectId'
+    if isinstance(value, str):
+        return 'string'
+    if isinstance(value, Int64):
+        return 'long'
+    if isinstance(value, int):
+        # PyMongo stores a Python int as int32 when it fits, else as int64.
+        return 'int' if -2**31 <= value < 2**31 else 'long'
+    if isinstance(value, float):
+        return 'double'
+    return None
+
+
 def _selected_user_filter(username, user_id):
     """Filter for the account the admin selected: its name and its id.
 
-    user_id is the Extended JSON id from /admin/users, so the id keeps its
-    BSON type: {"$oid": ...} for an ObjectId, a string or a number for an
-    account restored from an older backup. Returns None for a missing or
-    malformed id, and for anything that is not a plain id value (so no
-    query operators or regexes). With the id in the filter a stale
+    user_id is the canonical Extended JSON id from /admin/users, so the id
+    keeps its exact BSON type: {"$oid": ...} for an ObjectId, a string, or
+    {"$numberInt"/"$numberLong"/"$numberDouble": ...} for an account
+    restored from an older backup. The filter checks that type too, because
+    MongoDB compares numbers by value (42 would also match 42.0). Returns
+    None for a missing or malformed id. With the id in the filter a stale
     selection (the account was deleted and the name registered again)
     matches nothing instead of hitting the new account."""
     if not isinstance(user_id, str) or not user_id:
         return None
     try:
-        value = bson_loads(user_id)
+        value = bson_loads(user_id, json_options=CANONICAL_JSON_OPTIONS)
     except Exception:  # malformed JSON or Extended JSON
         return None
-    if isinstance(value, bool) or not isinstance(value, (ObjectId, str, int, float)):
+    id_type = _bson_id_type(value)
+    if id_type is None:
         return None
-    return {'username': username, '_id': value}
+    return {'username': username, '_id': {'$eq': value, '$type': id_type}}
 
 @app.route('/admin/users/<username>', methods=['DELETE'])
 @require_admin
