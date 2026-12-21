@@ -90,7 +90,7 @@ jobs:
           Windows (PowerShell):
 
           ```powershell
-          $env:VULCANOCRAFT_IMAGE="__IMAGE__:__TAG__"; $env:VULANOCRAFT_IMAGE=$env:VULCANOCRAFT_IMAGE; docker compose pull app cron; docker compose up -d
+          $env:VULCANOCRAFT_IMAGE="__IMAGE__:__TAG__"; $env:VULANOCRAFT_IMAGE=$env:VULCANOCRAFT_IMAGE; try { docker compose pull app cron; docker compose up -d } finally { Remove-Item Env:VULCANOCRAFT_IMAGE, Env:VULANOCRAFT_IMAGE }
           ```
 
           Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
