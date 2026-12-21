@@ -203,6 +203,17 @@ curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-
 # and save its "Download .env" file into this folder.
 ```
 
+Compose files from before this change (also those of older pull requests, such as the example above) always publish port 8000 and ignore `VULCANOCRAFT_PORT`. If a running installation already uses port 8000, either stop it first, or put this `docker-compose.override.yml` next to the compose file in the preview folder (needs Docker Compose 2.24 or newer; Compose reads it automatically):
+
+```yaml
+services:
+  app:
+    ports: !override
+      - "8001:8000"
+```
+
+The preview then runs on http://localhost:8001. Check with `docker compose config` that `published` shows `8001` before you start it.
+
 Then start the preview image (the commands below also set the image variables, in case your `.env` lacks them):
 
 ```bash
