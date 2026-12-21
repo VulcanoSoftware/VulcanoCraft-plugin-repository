@@ -52,6 +52,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Store non-standard / additional custom variables loaded from uploaded .env files
   let customEnvVars = {};
+  // Keys the preview block writes itself; left out of the custom section so
+  // they appear once.
+  const PREVIEW_KEYS = new Set(['COMPOSE_PROJECT_NAME', 'VULCANOCRAFT_PORT', 'VULCANOCRAFT_IMAGE', 'VULANOCRAFT_IMAGE']);
+
 
   // Standard keys known to the generator form
   const standardKeys = new Set([
@@ -166,6 +170,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function applyEnvToForm(fileName, parsedKV, customKV) {
     customEnvVars = { ...customKV };
+    if (validHostPort(parsedKV['VULCANOCRAFT_PORT'])) elements.appPort.value = parsedKV['VULCANOCRAFT_PORT'];
     applyMongoCredentials(parsedKV);
     applyServerAndApiCredentials(parsedKV);
     applyBackupSettings(parsedKV);
@@ -375,7 +380,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function renderDeploymentInstructions() {
     const rawPort = elements.appPort.value.trim();
-    const port = /^\d{1,5}$/.test(rawPort) ? rawPort : (currentDeployMethod === 'local' ? '5000' : '8000');
+    const port = validHostPort(rawPort) || (currentDeployMethod === 'local' ? '5000' : '8000');
     const instructionMap = {
       docker: getDockerInstructions(port),
       local: getLocalInstructions(port),
@@ -443,8 +448,13 @@ document.addEventListener('DOMContentLoaded', () => {
       `BACKUP_INTERVAL_HOURS=${interval}\n`;
   }
 
+  function validHostPort(value) {
+    const text = String(value || '').trim();
+    return /^\d{1,5}$/.test(text) && Number(text) >= 1 && Number(text) <= 65535 ? text : null;
+  }
+
   function buildCustomSection() {
-    const customKeys = Object.keys(customEnvVars);
+    const customKeys = Object.keys(customEnvVars).filter(k => !(previewContext && PREVIEW_KEYS.has(k)));
     if (customKeys.length === 0) return '';
     let text = `\n# Additional / Custom Variables (Preserved from imported .env)\n`;
     customKeys.forEach(k => {
@@ -481,11 +491,15 @@ document.addEventListener('DOMContentLoaded', () => {
     envContent += buildBackupSection(backups, interval);
     envContent += buildCustomSection();
     if (previewContext) {
+      // Keep a project name from an imported preview .env, so regenerating
+      // does not switch later commands to another Compose project.
+      const projectName = customEnvVars['COMPOSE_PROJECT_NAME'] || `vulcanocraft-pr-${previewContext.pr}`;
+      const hostPort = validHostPort(elements.appPort.value) || '8000';
       envContent += `# VulcanoCraft PR preview (added by the PR #${previewContext.pr} preview generator)\n` +
         `# Own Compose project: never touches the containers of another install.\n` +
-        `COMPOSE_PROJECT_NAME=vulcanocraft-pr-${previewContext.pr}\n` +
-        `# Host port; change it if 8000 is already used by another install.\n` +
-        `VULCANOCRAFT_PORT=8000\n` +
+        `COMPOSE_PROJECT_NAME=${projectName}\n` +
+        `# Host port (the Application port above); pick another one if 8000 is already used.\n` +
+        `VULCANOCRAFT_PORT=${hostPort}\n` +
         `# Kept here so later docker compose commands in this folder keep the preview image.\n` +
         `VULCANOCRAFT_IMAGE=${previewContext.image}:${previewContext.tag}\n` +
         `# Old misspelling, read by docker-compose.yml files from before the fix\n` +

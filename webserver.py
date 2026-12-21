@@ -2105,6 +2105,8 @@ def _bson_id_type(value):
         return 'objectId'
     if isinstance(value, str):
         return 'string'
+    if isinstance(value, int) and not -2**63 <= value < 2**63:
+        return None  # outside the BSON integer range
     if isinstance(value, Int64):
         return 'long'
     if isinstance(value, int):

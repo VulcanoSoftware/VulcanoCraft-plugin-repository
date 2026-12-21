@@ -69,7 +69,7 @@ jobs:
 
           To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (pulled in the last step).
 
-          > ⚠️ Use a new, empty folder (or one from an earlier preview test), **not** the folder of a running installation, and a **freshly generated** `.env` (do not import your live `.env`: its database settings and secret key would give this PR's code access to your live data). The generated `.env` gives the preview its own Compose project (`COMPOSE_PROJECT_NAME`), keeps the preview image for later `docker compose` commands, and has `VULCANOCRAFT_PORT` to pick another port if 8000 is in use.
+          > ⚠️ Use a new, empty folder (or one from an earlier preview test), **not** the folder of a running installation, and a **freshly generated** `.env` (do not import your live `.env`: its database settings and secret key would give this PR's code access to your live data). The generated `.env` gives the preview its own Compose project (`COMPOSE_PROJECT_NAME`), keeps the preview image for later `docker compose` commands, and has `VULCANOCRAFT_PORT` (the generator's *Application port*) to pick another port if 8000 is in use. Open the preview in a private window or another browser profile: browsers share `localhost` cookies across ports, so a normal window would send your live login cookie to this PR's code. The commands below run Compose without the variables exported in your shell, which would otherwise take precedence over `.env`.
 
           **`docker-compose.yml`** — skip if this test folder already has one. Otherwise grab it from this PR's branch:
 
@@ -84,14 +84,16 @@ jobs:
           Linux/macOS (bash):
 
           ```bash
-          (export VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ && docker compose pull app cron && docker compose up -d)
+          env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ sh -c 'docker compose pull app cron && docker compose up -d'
           ```
 
           Windows (PowerShell):
 
           ```powershell
-          $env:VULCANOCRAFT_IMAGE="__IMAGE__:__TAG__"; $env:VULANOCRAFT_IMAGE=$env:VULCANOCRAFT_IMAGE; try { docker compose pull app cron; docker compose up -d } finally { Remove-Item Env:VULCANOCRAFT_IMAGE, Env:VULANOCRAFT_IMAGE }
+          powershell -NoProfile -Command { param($img) Get-ChildItem Env: | Where-Object Name -Match '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|GITHUB_TOKEN$|VULCANOCRAFT_PORT$|ENABLE_BACKUPS$|BACKUP_)' | ForEach-Object { Remove-Item "Env:$($_.Name)" }; $env:VULCANOCRAFT_IMAGE = $img; $env:VULANOCRAFT_IMAGE = $img; docker compose pull app cron; if ($LASTEXITCODE -eq 0) { docker compose up -d } } -args "__IMAGE__:__TAG__"
           ```
+
+          (Runs in a child process, so your own window keeps its variables.)
 
           Then open **http://localhost:8000** (or the port in `VULCANOCRAFT_PORT`; one-time admin account: `docker compose exec app python create_admin.py`).
           EOF

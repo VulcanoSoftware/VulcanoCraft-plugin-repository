@@ -190,41 +190,32 @@ The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-reposi
 
 #### Testing a pull request preview image
 
-Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Test it in a new, empty folder, not in the folder of a running installation, with a freshly generated `.env` from the PR's preview config generator (never a copy of your live `.env`: its database settings and secret key would give the PR's code access to your live data). That `.env` sets its own `COMPOSE_PROJECT_NAME`, keeps both image variables so later `docker compose` commands in that folder stay on the preview image, and has `VULCANOCRAFT_PORT` to use another port than 8000 next to a running installation.
+Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. The preview comment on the pull request has the exact tag and a link to the PR's preview config generator.
 
-Prepare the folder first (Compose searches parent folders for a `docker-compose.yml`, so create it outside any existing installation and put both files in it before running anything):
+The safest place for a preview is another machine, or this one with your live installation stopped first (`docker compose stop` in its folder). To run a preview next to a live installation:
 
-```bash
-mkdir ~/vulcanocraft-pr-154 && cd ~/vulcanocraft-pr-154
-# Take the compose file from the PR itself (refs/pull/<PR number>/head), so it
-# matches the preview image and supports VULCANOCRAFT_PORT.
-curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/refs/pull/154/head/docker-compose.yml
-# Then open the PR's preview config generator (linked in the preview comment)
-# and save its "Download .env" file into this folder.
-```
-
-Compose files from before this change (also those of older pull requests, such as the example above) always publish port 8000 and ignore `VULCANOCRAFT_PORT`. If a running installation already uses port 8000, either stop it first, or put this `docker-compose.override.yml` next to the compose file in the preview folder (needs Docker Compose 2.24 or newer; Compose reads it automatically):
-
-```yaml
-services:
-  app:
-    ports: !override
-      - "8001:8000"
-```
-
-The preview then runs on http://localhost:8001. Check with `docker compose config` that `published` shows `8001` before you start it.
-
-Then start the preview image (the commands below also set the image variables, in case your `.env` lacks them):
+- Use a new, empty folder outside any installation: Compose searches parent folders for a `docker-compose.yml`.
+- Use a freshly generated `.env` from the PR's preview config generator, never a copy of your live `.env` (its database settings and secret key would give the PR's code access to your live data). That `.env` sets its own `COMPOSE_PROJECT_NAME`, keeps the preview image for later commands, and sets `VULCANOCRAFT_PORT` to the generator's *Application port*: pick one other than your live port.
+- Take the compose file from the PR itself. Only compose files from after this change read `VULCANOCRAFT_PORT`; for a pull request with an older one, stop the live installation first.
+- Open the preview in a private window or another browser profile. Browsers share the cookies of `localhost` across ports, so a normal window would send your live login cookie to the PR's code.
 
 ```bash
-# The subshell keeps both variables (the second is the old spelling, for
-# compose files from before the fix) out of your shell afterwards.
-(
-  export VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-154-f7209a6
-  export VULANOCRAFT_IMAGE=$VULCANOCRAFT_IMAGE
-  docker compose pull app cron && docker compose up -d
-)
+PR=171   # the pull request number
+mkdir ~/vulcanocraft-pr-$PR && cd ~/vulcanocraft-pr-$PR
+curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/refs/pull/$PR/head/docker-compose.yml
+# Then save the generator's "Download .env" file into this folder.
 ```
+
+Start it with a clean environment. Variables exported in your shell (such as `MONGO_URI` or `COMPOSE_PROJECT_NAME`) take precedence over `.env`, so `env -i` passes on only what Docker needs plus the image (use the tag from the preview comment):
+
+```bash
+env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} \
+  VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-171-abc1234 \
+  VULANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-171-abc1234 \
+  sh -c 'docker compose pull app cron && docker compose up -d'
+```
+
+Use the same `env -i PATH="$PATH" HOME="$HOME" docker compose …` form for later commands in that folder (`logs`, `exec`, `down`). `VULANOCRAFT_IMAGE` is the old spelling, read by compose files from before the fix.
 
 This works for pull requests from forks too: the comment workflow runs in the base repository, loads the artifact built by the fork's preview build, and pushes it to GHCR under the same `pr-<PR number>-<commit>` tag. The preview comment on the pull request always contains the exact tag and ready-to-run start commands for both bash and PowerShell.
 
