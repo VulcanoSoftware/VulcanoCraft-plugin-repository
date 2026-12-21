@@ -196,7 +196,9 @@ Prepare the folder first (Compose searches parent folders for a `docker-compose.
 
 ```bash
 mkdir ~/vulcanocraft-pr-154 && cd ~/vulcanocraft-pr-154
-curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/main/docker-compose.yml
+# Take the compose file from the PR itself (refs/pull/<PR number>/head), so it
+# matches the preview image and supports VULCANOCRAFT_PORT.
+curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/refs/pull/154/head/docker-compose.yml
 # Then open the PR's preview config generator (linked in the preview comment)
 # and save its "Download .env" file into this folder.
 ```
