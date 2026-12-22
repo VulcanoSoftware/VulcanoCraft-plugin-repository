@@ -7,6 +7,8 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <link href="../../style.css" rel="stylesheet">
+    <link href="/css/appearance.css" rel="stylesheet">
+    <script src="/js/appearance-init.js"></script>
   </head>
   <body>
     <!-- Loading Spinner / Checking state -->
@@ -303,6 +305,80 @@
                     </select>
                   </div>
                 </div>
+                <div class="card bg-light mb-3" id="pluginFilters">
+                  <div class="card-body">
+                    <div class="row g-2 align-items-end">
+                      <div class="col-12 col-lg-7">
+                        <label class="form-label small fw-bold" for="pluginFilter-search" data-i18n="filters.search_label">Zoeken</label>
+                        <input type="search" class="form-control form-control-sm" id="pluginFilter-search" placeholder="Titel, auteur, eigenaar of URL" data-i18n-placeholder="admin.search_placeholder" autocomplete="off">
+                      </div>
+                      <div class="col-12 col-lg-5">
+                        <label class="form-label small fw-bold" for="pluginSort" data-i18n="filters.sort_label">Sorteren</label>
+                        <select class="form-select form-select-sm" id="pluginSort">
+                        <option value="name_asc" data-i18n="filters.sort_name_asc">Naam (A-Z)</option>
+                        <option value="name_desc" data-i18n="filters.sort_name_desc">Naam (Z-A)</option>
+                        <option value="author_asc" data-i18n="admin.sort_author_asc">Auteur (A-Z)</option>
+                        <option value="author_desc" data-i18n="admin.sort_author_desc">Auteur (Z-A)</option>
+                        <option value="owner_asc" data-i18n="admin.sort_owner_asc">Eigenaar (A-Z)</option>
+                        <option value="owner_desc" data-i18n="admin.sort_owner_desc">Eigenaar (Z-A)</option>
+                        <option value="category_asc" data-i18n="admin.sort_category_asc">Categorie (A-Z)</option>
+                        <option value="category_desc" data-i18n="admin.sort_category_desc">Categorie (Z-A)</option>
+                        <option value="platform_asc" data-i18n="filters.sort_platform_asc">Platform (A-Z)</option>
+                        <option value="platform_desc" data-i18n="filters.sort_platform_desc">Platform (Z-A)</option>
+                        <option value="updated_desc" data-i18n="filters.sort_updated_desc">Laatste wijziging (Nieuwste)</option>
+                        <option value="updated_asc" data-i18n="filters.sort_updated_asc">Laatste wijziging (Oudste)</option>
+                        <option value="added_desc" data-i18n="filters.sort_added_desc">Recent toegevoegd (Nieuwste)</option>
+                        <option value="added_asc" data-i18n="filters.sort_added_asc">Recent toegevoegd (Oudste)</option>
+                        </select>
+                      </div>
+                      <div class="col-6 col-lg-4">
+                        <label class="form-label small fw-bold" for="pluginFilter-category" data-i18n="admin.filter_category">Categorie</label>
+                        <select class="form-select form-select-sm admin-plugin-filter" id="pluginFilter-category" data-filter="category">
+                          <option value="" data-i18n="admin.all_categories">Alle categorieën</option>
+                        </select>
+                      </div>
+                      <div class="col-6 col-lg-4">
+                        <label class="form-label small fw-bold" for="pluginFilter-owner" data-i18n="admin.filter_owner">Eigenaar</label>
+                        <select class="form-select form-select-sm admin-plugin-filter" id="pluginFilter-owner" data-filter="owner">
+                          <option value="" data-i18n="admin.all_owners">Alle eigenaars</option>
+                        </select>
+                      </div>
+                      <div class="col-6 col-lg-4">
+                        <label class="form-label small fw-bold" for="pluginFilter-platform" data-i18n="filters.platform_label">Platform</label>
+                        <select class="form-select form-select-sm admin-plugin-filter" id="pluginFilter-platform" data-filter="platform">
+                          <option value="" data-i18n="admin.all_platforms">Alle platformen</option>
+                        </select>
+                      </div>
+                      <div class="col-6 col-lg-4">
+                        <label class="form-label small fw-bold" for="pluginFilter-loader" data-i18n="filters.loader_label">Software/Loader</label>
+                        <select class="form-select form-select-sm admin-plugin-filter" id="pluginFilter-loader" data-filter="loader">
+                          <option value="" data-i18n="admin.all_loaders">Alle loaders</option>
+                        </select>
+                      </div>
+                      <div class="col-6 col-lg-4">
+                        <label class="form-label small fw-bold" for="pluginFilter-version" data-i18n="filters.version_label">Versie</label>
+                        <select class="form-select form-select-sm admin-plugin-filter" id="pluginFilter-version" data-filter="version">
+                          <option value="" data-i18n="filters.all_versions">Alle versies</option>
+                        </select>
+                      </div>
+                      <div class="col-6 col-lg-4">
+                        <label class="form-label small fw-bold" for="pluginFilter-status" data-i18n="admin.filter_status">Status</label>
+                        <select class="form-select form-select-sm admin-plugin-filter" id="pluginFilter-status" data-filter="status">
+                          <option value="" data-i18n="admin.all_statuses">Alle statussen</option>
+                          <option value="pinned" data-i18n="common.pinned">Gepind</option>
+                          <option value="unpinned" data-i18n="admin.status_unpinned">Niet gepind</option>
+                          <option value="update" data-i18n="common.update_available">Update beschikbaar</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+                      <span class="small text-muted" id="pluginResultCount" role="status"></span>
+                      <button type="button" class="btn btn-sm btn-outline-secondary" id="pluginFiltersReset" disabled>
+                        <i class="fas fa-times me-1"></i><span data-i18n="filters.reset">Reset</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
                 <div class="row" id="pluginsGrid">
                   <div class="col-12 text-center"><p data-i18n="common.loading">Laden...</p></div>
                 </div>
@@ -375,6 +451,7 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script type="module" src="/js/app/appearance.js"></script>
     <script type="module" src="../../js/app/admin.js"></script>
   </body>
 </html>

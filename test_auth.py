@@ -120,6 +120,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'change_pass_user'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'change_pass_user'}))
 
         resp = self.app.post('/api/change-password', json={
             'old_password': 'OldPassword123!',
@@ -181,6 +182,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_test'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_test'}))
 
         resp = self.app.post('/admin/update/apply')
         self.assertEqual(resp.status_code, 200)
@@ -218,6 +220,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_beta'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_beta'}))
 
         resp = self.app.post('/admin/update/apply', json={'commit': 'e24c88d', 'pr': 12})
         self.assertEqual(resp.status_code, 200)
@@ -254,6 +257,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'user_clear'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'user_clear'}))
 
         resp = self.app.post('/api/plugins/clear')
         self.assertEqual(resp.status_code, 200)
@@ -299,6 +303,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'user_cat_clear'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'user_cat_clear'}))
 
         resp = self.app.post('/api/plugins/clear', json={'category': 'paper'})
         self.assertEqual(resp.status_code, 200)
@@ -339,6 +344,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_rollback'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_rollback'}))
 
         resp = self.app.post('/admin/update/rollback')
         self.assertEqual(resp.status_code, 200)
@@ -411,6 +417,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'coadmin_user'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'coadmin_user'}))
 
         resp = self.app.delete('/admin/categories/Survival')
         self.assertEqual(resp.status_code, 200)
@@ -445,6 +452,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'coadmin_user'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'coadmin_user'}))
 
         resp = self.app.put('/admin/categories/OldName', json={'new_name': 'NewName'})
         self.assertEqual(resp.status_code, 200)
@@ -509,6 +517,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'user_unlimited'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'user_unlimited'}))
 
         resp_user = self.app.get('/api/plugins?per_page=0')
         self.assertEqual(resp_user.status_code, 200)
@@ -546,6 +555,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_check_user'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_check_user'}))
 
         resp = self.app.get('/admin/update/check')
         self.assertEqual(resp.status_code, 200)
@@ -578,6 +588,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_check_user2'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_check_user2'}))
 
         resp = self.app.get('/admin/update/check')
         self.assertEqual(resp.status_code, 200)
@@ -610,6 +621,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_check_user3'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_check_user3'}))
 
         resp = self.app.get('/admin/update/check')
         self.assertEqual(resp.status_code, 200)
@@ -655,6 +667,7 @@ class TestAuthArgon2(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_token_user'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_token_user'}))
 
         resp = self.app.get('/admin/update/check')
         self.assertEqual(resp.status_code, 200)
@@ -698,6 +711,7 @@ class TestAuthArgon2(unittest.TestCase):
         # Test unauthorized user (not owner) -> 404 or 403
         with self.app.session_transaction() as sess:
             sess['user'] = 'pin_other'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'pin_other'}))
 
         other_resp = self.app.post('/api/plugin/pin_version', json={
             'url': 'https://spigotmc.org/resources/pin_test',
@@ -708,6 +722,7 @@ class TestAuthArgon2(unittest.TestCase):
         # Test owner pinning a version -> 200
         with self.app.session_transaction() as sess:
             sess['user'] = 'pin_owner'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'pin_owner'}))
 
         pin_resp = self.app.post('/api/plugin/pin_version', json={
             'url': 'https://spigotmc.org/resources/pin_test',

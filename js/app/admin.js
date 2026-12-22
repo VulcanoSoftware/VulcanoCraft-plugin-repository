@@ -1,15 +1,16 @@
 import ApiAdmin from './api-admin.js';
 import { showAlertModal, showConfirmModal } from './modals.js';
+import { escapeHtml, safeUrl } from './escape.js';
 import i18n from './i18n.js';
+import appearance from './appearance.js';
 
-function escapeHtml(value) {
-    return String(value)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, '&#39;');
-}
+// Option values in the filter lists: "=name" for a real value, so that no name
+// can ever be mistaken for the "none" option.
+const NO_VALUE = 'none';
+const PLATFORM_NAMES = {
+    hangar: 'Hangar', spigot: 'Spigot', modrinth: 'Modrinth', curseforge: 'CurseForge',
+    bukkitdev: 'BukkitDev', github: 'GitHub', planetminecraft: 'PlanetMinecraft'
+};
 
 class AdminPage {
     constructor() {
@@ -79,7 +80,16 @@ class AdminPage {
 
         this.commitHistory = [];
         this.currentRole = null;
-        this.pluginsCache = [];
+        this.pluginFilterSelects = Array.from(document.querySelectorAll('.admin-plugin-filter'));
+        this.pluginSearch = document.getElementById('pluginFilter-search');
+        this.pluginSort = document.getElementById('pluginSort');
+        this.pluginFiltersReset = document.getElementById('pluginFiltersReset');
+        this.pluginResultCount = document.getElementById('pluginResultCount');
+        this.pluginsRequestId = 0;
+        this.countsRequestId = 0;
+        this.countsShownId = 0;
+        // Plugins per category over all plugins, not only the page shown.
+        this.categoryCounts = {};
         this.categoriesCache = [];
         this.betaCommits = [];
     }
@@ -217,10 +227,30 @@ class AdminPage {
             this.pluginsPerPageSelect.addEventListener('change', (e) => {
                 const parsed = parseInt(e.target.value, 10);
                 this.pluginsPerPage = isNaN(parsed) ? 20 : parsed;
-                this.pluginsCurrentPage = 1;
-                this._loadPlugins();
+                appearance.set({ admin_plugins_per_page: this.pluginsPerPage });
+                this._loadPlugins(1);
             });
         }
+        this._setupPluginFilterEventListeners();
+    }
+
+    _setupPluginFilterEventListeners() {
+        let searchTimer;
+        this.pluginSearch.addEventListener('input', () => {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => this._loadPlugins(1), 300);
+        });
+        this.pluginFilterSelects.forEach(select => select.addEventListener('change', () => this._loadPlugins(1)));
+        this.pluginSort.addEventListener('change', () => {
+            appearance.set({ admin_plugins_sort: this.pluginSort.value });
+            this._loadPlugins(1);
+        });
+        this.pluginFiltersReset.addEventListener('click', () => {
+            clearTimeout(searchTimer);
+            this.pluginSearch.value = '';
+            this.pluginFilterSelects.forEach(select => { select.value = ''; });
+            this._loadPlugins(1);
+        });
     }
 
     _setupDynamicEventListeners() {
@@ -266,6 +296,7 @@ class AdminPage {
             const data = await ApiAdmin.login(username, password);
             if (data.success) {
                 this.currentRole = data.role;
+                document.dispatchEvent(new CustomEvent('auth-changed'));
                 this._showAdminPanel();
             } else {
                 if (errorDiv) {
@@ -283,6 +314,7 @@ class AdminPage {
 
     async _handleLogout() {
         await ApiAdmin.logout();
+        document.dispatchEvent(new CustomEvent('auth-changed'));
         if (this.adminPanel) this.adminPanel.style.display = 'none';
         if (this.accessDenied) this.accessDenied.style.display = 'none';
         this._showLoginForm();
@@ -306,7 +338,7 @@ class AdminPage {
         if (this.accessDenied) {
             const msgEl = document.getElementById('accessDeniedMsg');
             if (msgEl) {
-                msgEl.innerHTML = i18n.t('admin.no_rights_msg', { username: username || i18n.t('admin.role_user') });
+                msgEl.innerHTML = i18n.t('admin.no_rights_msg', { username: escapeHtml(username || i18n.t('admin.role_user')) });
             }
             this.accessDenied.style.display = 'block';
         }
@@ -513,11 +545,11 @@ class AdminPage {
                 return;
             }
             const versionLine = commitInfo && commitInfo.short
-                ? `<div class="alert alert-secondary mt-3 mb-0"><strong>${i18n.t('admin.backup_version_from')}</strong>: <code>${commitInfo.short}</code> - ${commitInfo.message || ''}</div>`
+                ? `<div class="alert alert-secondary mt-3 mb-0"><strong>${i18n.t('admin.backup_version_from')}</strong>: <code>${escapeHtml(commitInfo.short)}</code> - ${escapeHtml(commitInfo.message)}</div>`
                 : '';
             if (this.backupVersionModalBody) {
                 this.backupVersionModalBody.innerHTML = `
-                    <p class="mb-2">${i18n.t('admin.backup_restore_question', { file: fileName })}</p>
+                    <p class="mb-2">${i18n.t('admin.backup_restore_question', { file: escapeHtml(fileName) })}</p>
                     ${versionLine}`;
             }
 
@@ -608,7 +640,7 @@ class AdminPage {
             this._loadCategories();
             this._loadPlugins(); // Refresh plugin category dropdowns
         } catch (error) {
-            await showAlertModal(i18n.t('admin.add_cat_error', { error: error.message }), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
+            await showAlertModal(i18n.t('admin.add_cat_error', { error: escapeHtml(error.message) }), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
         }
     }
 
@@ -627,7 +659,7 @@ class AdminPage {
         const username = button.dataset.username;
         const confirmed = await showConfirmModal({
             title: i18n.t('admin.delete_user_title'),
-            message: i18n.t('admin.delete_user_confirm', { username }),
+            message: i18n.t('admin.delete_user_confirm', { username: escapeHtml(username) }),
             confirmText: i18n.t('common.delete'),
             confirmClass: 'btn-danger',
             iconClass: 'fas fa-user-times text-danger'
@@ -668,21 +700,20 @@ class AdminPage {
                 this._loadPlugins();
             }
         } catch (error) {
-            await showAlertModal(i18n.t('admin.update_cat_error', { error: error.message }), i18n.t('common.error'), "fas fa-exclamation-triangle text-danger");
+            await showAlertModal(i18n.t('admin.update_cat_error', { error: escapeHtml(error.message) }), i18n.t('common.error'), "fas fa-exclamation-triangle text-danger");
             this._loadCategories();
         }
     }
 
     async _handleDeleteCategory(button) {
         const name = button.dataset.name;
-        const categoryPlugins = (this.pluginsCache || []).filter(p => p.category === name || (Array.isArray(p.categories) && p.categories.includes(name)));
-        const pluginCount = categoryPlugins.length;
+        const pluginCount = this._categoryCount(name);
 
         let message = '';
         if (pluginCount > 0) {
-            message = `<div class="alert alert-warning mb-3"><i class="fas fa-exclamation-triangle me-2"></i>${i18n.t('admin.delete_cat_warn', { count: pluginCount })}</div>${i18n.t('admin.delete_cat_confirm', { name })}`;
+            message = `<div class="alert alert-warning mb-3"><i class="fas fa-exclamation-triangle me-2"></i>${i18n.t('admin.delete_cat_warn', { count: pluginCount })}</div>${i18n.t('admin.delete_cat_confirm', { name: escapeHtml(name) })}`;
         } else {
-            message = i18n.t('admin.delete_cat_confirm', { name });
+            message = i18n.t('admin.delete_cat_confirm', { name: escapeHtml(name) });
         }
 
         const confirmed = await showConfirmModal({
@@ -700,36 +731,38 @@ class AdminPage {
                 this._loadPlugins();
                 if (res && res.deleted_plugins_count !== undefined) {
                     const extra = res.deleted_plugins_count > 0 ? i18n.t('admin.cat_deleted_extra_plugins', { count: res.deleted_plugins_count }) : '';
-                    await showAlertModal(i18n.t('admin.cat_deleted_success', { name, extra }), i18n.t('common.success'), 'fas fa-check-circle text-success');
+                    await showAlertModal(i18n.t('admin.cat_deleted_success', { name: escapeHtml(name), extra }), i18n.t('common.success'), 'fas fa-check-circle text-success');
                 }
             } catch (error) {
-                await showAlertModal(i18n.t('error.delete_cat') + `: ${error.message}`, i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
+                await showAlertModal(i18n.t('error.delete_cat') + `: ${escapeHtml(error.message)}`, i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
             }
         }
     }
 
     async _handlePluginUpdate(inputElement) {
-        const url = inputElement.dataset.url;
         const card = inputElement.closest('.card-body');
+        const { url, owner } = card.dataset;
         const pluginData = {
             title: card.querySelector('.plugin-title').value,
             author: card.querySelector('.plugin-author').value,
             category: card.querySelector('.plugin-category').value,
         };
         try {
-            await ApiAdmin.updatePlugin(url, pluginData);
+            await ApiAdmin.updatePlugin(url, owner, pluginData);
+            // Only the counts: reloading the list would take the card away while editing.
+            if (inputElement.matches('.plugin-category')) this._refreshPluginCounts();
         } catch (error) {
-            await showAlertModal(i18n.t('admin.update_plugin_error', { error: error.message }), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
+            await showAlertModal(i18n.t('admin.update_plugin_error', { error: escapeHtml(error.message) }), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
             this._loadPlugins();
         }
     }
 
     async _handleDeletePlugin(button) {
-        const url = button.dataset.url;
+        const { url, owner } = button.closest('.card-body').dataset;
         const title = button.dataset.title;
         const confirmed = await showConfirmModal({
             title: i18n.t('admin.delete_plugin_title'),
-            message: i18n.t('admin.delete_plugin_confirm', { title }),
+            message: i18n.t('admin.delete_plugin_confirm', { title: escapeHtml(title) }),
             confirmText: i18n.t('common.delete'),
             confirmClass: 'btn-danger',
             iconClass: 'fas fa-trash-alt text-danger'
@@ -737,7 +770,7 @@ class AdminPage {
 
         if (confirmed) {
             try {
-                await ApiAdmin.deletePlugin(url);
+                await ApiAdmin.deletePlugin(url, owner);
                 this._loadPlugins();
             } catch (error) {
                 await showAlertModal(i18n.t('error.delete_plugin'), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
@@ -980,8 +1013,17 @@ class AdminPage {
     _loadAllData() {
         this._loadSettings();
         this._loadUsers();
-        this._loadCategories();
+        this._loadPluginsWithPreferences();
+    }
+
+    /** First load: with the sort order and page size saved on the account. */
+    async _loadPluginsWithPreferences() {
+        await appearance.ready;
+        this.pluginSort.value = appearance.get('admin_plugins_sort');
+        this.pluginsPerPage = appearance.get('admin_plugins_per_page');
+        this.pluginsPerPageSelect.value = String(this.pluginsPerPage);
         this._loadPlugins();
+        this._loadCategories();
     }
 
     async _loadSettings() {
@@ -1054,49 +1096,135 @@ class AdminPage {
         } else {
             this.categoriesGrid.innerHTML = categories.map(cat => this._renderCategory(cat)).join('');
         }
+        this.pluginsGrid.querySelectorAll('.plugin-category').forEach(select => {
+            select.innerHTML = this._categoryOptions(select.value);
+        });
+    }
+
+    _categoryOptions(selected) {
+        const names = this.categoriesCache.map(cat => cat.name);
+        // A category that was removed from the list still shows on its plugins.
+        if (selected && !names.includes(selected)) names.push(selected);
+        return `<option value="">${i18n.t('admin.no_category')}</option>` + names
+            .map(name => `<option value="${escapeHtml(name)}" ${selected === name ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('');
+    }
+
+    _categoryCount(name) {
+        return Object.prototype.hasOwnProperty.call(this.categoryCounts, name) ? this.categoryCounts[name] : 0;
+    }
+
+    _getPluginFilters() {
+        const filters = { search: this.pluginSearch.value.trim() };
+        this.pluginFilterSelects.forEach(select => {
+            const name = select.dataset.filter;
+            if (select.value === NO_VALUE) filters[`no_${name}`] = '1';
+            else filters[name] = select.value.replace(/^=/, '');
+        });
+        return Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
     }
 
     async _loadPlugins(page) {
         if (page !== undefined) this.pluginsCurrentPage = page;
-        const [resPlugins, categories] = await Promise.all([
-            ApiAdmin.getPlugins({ page: this.pluginsCurrentPage, per_page: this.pluginsPerPage }),
-            ApiAdmin.getCategories()
-        ]);
-        const plugins = Array.isArray(resPlugins) ? resPlugins : (resPlugins.plugins || []);
-        const total = Array.isArray(resPlugins) ? plugins.length : (resPlugins.total || 0);
-        const totalPages = Array.isArray(resPlugins) ? 1 : (resPlugins.total_pages || 1);
+        const filters = this._getPluginFilters();
+        // Typing fast sends several requests; only the last answer counts.
+        const requestId = ++this.pluginsRequestId;
+        const countsId = ++this.countsRequestId;
+        this.pluginFiltersReset.disabled = Object.keys(filters).length === 0;
+        let res;
+        try {
+            res = await ApiAdmin.getPlugins({
+                ...filters,
+                sort: this.pluginSort.value,
+                page: this.pluginsCurrentPage,
+                per_page: this.pluginsPerPage
+            });
+        } catch (error) {
+            if (requestId === this.pluginsRequestId) {
+                this.pluginsGrid.innerHTML = `<div class="col-12"><div class="alert alert-danger" role="alert">${escapeHtml(i18n.t('error.load_plugins'))}</div></div>`;
+            }
+            return;
+        }
+        if (requestId !== this.pluginsRequestId) return;
 
-        this.pluginsCache = plugins || [];
-        this.categoriesCache = categories || [];
+        // The server falls back to the last page when this one no longer exists.
+        this.pluginsCurrentPage = res.page;
+        this._showCounts(countsId, res.facets);
+
+        const hasFilters = Object.keys(filters).length > 0;
         const pluginBadge = document.getElementById('pluginCountBadge');
         if (pluginBadge) {
-            pluginBadge.innerHTML = `<i class="fas fa-puzzle-piece me-1"></i>${i18n.t('admin.total_label')}: ${total} ${total === 1 ? i18n.t('common.plugin') : i18n.t('common.plugins')}`;
+            pluginBadge.innerHTML = `<i class="fas fa-puzzle-piece me-1"></i>${i18n.t('admin.total_label')}: ${res.total_all} ${res.total_all === 1 ? i18n.t('common.plugin') : i18n.t('common.plugins')}`;
         }
+        this.pluginResultCount.textContent = i18n.t('admin.filter_result', { count: res.total, total: res.total_all });
 
-        if (categories.length === 0) {
-            this.categoriesGrid.innerHTML = `
-                <div class="col-12 text-center my-3">
-                    <div class="alert alert-info d-flex align-items-center justify-content-center" role="alert">
-                        <img src="images/add-icon.png" class="warning-icon me-2" alt="" style="width: 24px; height: 24px;">
-                        ${i18n.t('common.no_categories')}
-                    </div>
-                </div>`;
-        } else {
-            this.categoriesGrid.innerHTML = categories.map(cat => this._renderCategory(cat)).join('');
-        }
-
-        if (plugins.length === 0) {
+        if (res.plugins.length === 0) {
             this.pluginsGrid.innerHTML = `
                 <div class="col-12 text-center my-3">
-                    <div class="alert alert-info d-flex align-items-center justify-content-center" role="alert">
-                        <img src="images/add-icon.png" class="warning-icon me-2" alt="" style="width: 24px; height: 24px;">
-                        ${i18n.t('common.no_plugins')}
+                    <div class="alert alert-info" role="alert">
+                        <i class="fas fa-search me-2"></i>${i18n.t(hasFilters ? 'common.no_results' : 'common.no_plugins')}
                     </div>
                 </div>`;
         } else {
-            this.pluginsGrid.innerHTML = plugins.map(plugin => this._renderPlugin(plugin, categories)).join('');
+            this.pluginsGrid.innerHTML = res.plugins.map(plugin => this._renderPlugin(plugin)).join('');
         }
-        this._renderPaginationControls(this.pluginsPaginationControls, this.pluginsCurrentPage, totalPages, (p) => this._loadPlugins(p));
+        this._renderPaginationControls(this.pluginsPaginationControls, res.page, res.total_pages, (p) => this._loadPlugins(p));
+    }
+
+    async _refreshPluginCounts() {
+        const countsId = ++this.countsRequestId;
+        const { facets } = await ApiAdmin.getPlugins({ per_page: 1 });
+        this._showCounts(countsId, facets);
+    }
+
+    /** An answer to an older request never replaces newer counts. */
+    _showCounts(requestId, facets) {
+        if (requestId < this.countsShownId) return;
+        this.countsShownId = requestId;
+        this.categoryCounts = facets.categories;
+        this._updateCategoryCountBadges();
+        this._fillPluginFilters(facets);
+    }
+
+    /** Put the values that exist, with their counts, in the filter lists. */
+    _fillPluginFilters(facets) {
+        const byName = (a, b) => a[0].localeCompare(b[0], undefined, { numeric: true, sensitivity: 'base' });
+        const lists = {
+            category: { counts: facets.categories, none: 'admin.no_category', noneCount: facets.no_category },
+            owner: { counts: facets.owners },
+            platform: { counts: facets.platforms, name: id => PLATFORM_NAMES[id] || i18n.t('common.unknown') },
+            loader: { counts: facets.loaders, none: 'common.no_loaders', noneCount: facets.no_loader },
+            version: { counts: facets.versions, newestFirst: true }
+        };
+        this.pluginFilterSelects.forEach(select => {
+            const list = lists[select.dataset.filter];
+            if (!list) return;
+            const selected = select.value;
+            const entries = Object.entries(list.counts).sort(byName);
+            if (list.newestFirst) entries.reverse();
+            const options = entries.map(([value, count]) =>
+                [`=${value}`, list.name ? list.name(value) : value, count]);
+            if (list.noneCount || selected === NO_VALUE) options.push([NO_VALUE, i18n.t(list.none), list.noneCount]);
+            // Keep an active filter visible, also when nothing matches it any more.
+            if (selected && !options.some(([value]) => value === selected)) {
+                const value = selected.slice(1);
+                options.push([selected, list.name ? list.name(value) : value, 0]);
+            }
+
+            while (select.options.length > 1) select.remove(1);
+            options.forEach(([value, name, count]) => select.add(new Option(`${name} (${count})`, value)));
+            select.value = selected;
+        });
+    }
+
+    _updateCategoryCountBadges() {
+        this.categoriesGrid.querySelectorAll('.category-count').forEach(badge => {
+            badge.textContent = this._categoryCountText(badge.dataset.name);
+        });
+    }
+
+    _categoryCountText(name) {
+        const count = this._categoryCount(name);
+        return `${count} ${i18n.t(count === 1 ? 'common.plugin' : 'common.plugins')}`;
     }
 
     _renderPaginationControls(container, currentPage, totalPages, onPageClick) {
@@ -1161,7 +1289,7 @@ class AdminPage {
 
         const pluginWord = user.plugin_count === 1 ? i18n.t('common.plugin') : i18n.t('common.plugins');
 
-        const webhookUrl = user.discord_webhook_url || '';
+        const webhookUrl = escapeHtml(user.discord_webhook_url || '');
         const webhookEnabled = Boolean(user.discord_notifications_enabled);
         let webhookBadge = `<span class="badge bg-secondary mb-2" title="${i18n.t('admin.discord_not_configured') || 'Geen Discord Webhook'}"><i class="fab fa-discord me-1"></i>${i18n.t('admin.no_webhook') || 'Geen Webhook'}</span>`;
         if (webhookUrl) {
@@ -1177,16 +1305,16 @@ class AdminPage {
                 <div class="card h-100">
                     <div class="card-body text-center">
                         <i class="fas fa-user-circle" style="font-size: 3rem; color: #6c757d;"></i>
-                        <h6 class="card-title mt-1 mb-1">${user.username}</h6>
+                        <h6 class="card-title mt-1 mb-1">${escapeHtml(user.username)}</h6>
                         <div class="d-flex justify-content-center flex-wrap gap-1 mb-2">
-                            <span class="badge ${this._getRoleBadgeClass(user.role)}">${user.role}</span>
+                            <span class="badge ${this._getRoleBadgeClass(user.role)}">${escapeHtml(user.role)}</span>
                             <span class="badge bg-primary"><i class="fas fa-puzzle-piece me-1"></i>${user.plugin_count} ${pluginWord}</span>
                         </div>
                         <div>${webhookBadge}</div>
                         ${webhookUrl ? `<div class="small text-muted text-truncate mb-2" style="font-size: 0.75rem;" title="${webhookUrl}">${webhookUrl}</div>` : ''}
                         ${canEdit ? `
-                            <select class="form-select form-select-sm mb-2 user-role-select" data-username="${user.username}" data-user-id="${escapeHtml(user.id)}">${roleOptions}</select>
-                            <button class="btn btn-danger btn-sm delete-user-btn" data-username="${user.username}" data-user-id="${escapeHtml(user.id)}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
+                            <select class="form-select form-select-sm mb-2 user-role-select" data-username="${escapeHtml(user.username)}" data-user-id="${escapeHtml(user.id)}">${roleOptions}</select>
+                            <button class="btn btn-danger btn-sm delete-user-btn" data-username="${escapeHtml(user.username)}" data-user-id="${escapeHtml(user.id)}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
                         ` : ''}
                     </div>
                 </div>
@@ -1195,51 +1323,71 @@ class AdminPage {
 
     _renderCategory(category) {
         const safeCatName = escapeHtml(category.name);
-        const catPluginsCount = (this.pluginsCache || []).filter(p => p.category === category.name || (Array.isArray(p.categories) && p.categories.includes(category.name))).length;
-        const pluginWord = catPluginsCount === 1 ? i18n.t('common.plugin') : i18n.t('common.plugins');
         return `
             <div class="col-lg-6 mb-4">
                 <div class="card h-100">
                     <div class="card-body" data-name="${safeCatName}">
                         <div class="d-flex justify-content-between align-items-center mb-3">
                             <div class="d-flex align-items-center gap-2">
-                                <h5 class="card-title mb-0">${category.name}</h5>
-                                <span class="badge bg-info text-dark" title="${i18n.t('admin.category_plugins_count')}"><i class="fas fa-puzzle-piece me-1"></i>${catPluginsCount} ${pluginWord}</span>
+                                <h5 class="card-title mb-0">${safeCatName}</h5>
+                                <span class="badge bg-info text-dark" title="${i18n.t('admin.category_plugins_count')}"><i class="fas fa-puzzle-piece me-1"></i><span class="category-count" data-name="${safeCatName}">${this._categoryCountText(category.name)}</span></span>
                             </div>
                             <button class="btn btn-danger btn-sm delete-category-btn" data-name="${safeCatName}"><i class="fas fa-trash"></i></button>
                         </div>
-                        <input type="text" class="form-control form-control-sm mb-2 category-field cat-name" value="${category.name}" data-name="${safeCatName}">
-                        <input type="text" class="form-control form-control-sm mb-2 category-field cat-image" value="${category.image_url || ''}" data-name="${safeCatName}" placeholder="${i18n.t('admin.image_url')}">
+                        <input type="text" class="form-control form-control-sm mb-2 category-field cat-name" value="${safeCatName}" data-name="${safeCatName}">
+                        <input type="text" class="form-control form-control-sm mb-2 category-field cat-image" value="${escapeHtml(category.image_url || '')}" data-name="${safeCatName}" placeholder="${i18n.t('admin.image_url')}">
                         <div class="form-check form-switch mb-2">
                             <input class="form-check-input category-field cat-show" type="checkbox" ${category.show_image ? 'checked' : ''} data-name="${safeCatName}">
                             <label class="form-check-label">${i18n.t('admin.show_image')}</label>
                         </div>
                         <div class="row g-2">
-                            <div class="col"><input type="text" class="form-control form-control-sm category-field cat-software" value="${category.software || ''}" data-name="${safeCatName}" placeholder="${i18n.t('admin.software')}"></div>
-                            <div class="col"><input type="text" class="form-control form-control-sm category-field cat-version" value="${category.version || ''}" data-name="${safeCatName}" placeholder="${i18n.t('admin.version')}"></div>
+                            <div class="col"><input type="text" class="form-control form-control-sm category-field cat-software" value="${escapeHtml(category.software || '')}" data-name="${safeCatName}" placeholder="${i18n.t('admin.software')}"></div>
+                            <div class="col"><input type="text" class="form-control form-control-sm category-field cat-version" value="${escapeHtml(category.version || '')}" data-name="${safeCatName}" placeholder="${i18n.t('admin.version')}"></div>
                         </div>
                     </div>
                 </div>
             </div>`;
     }
 
-    _renderPlugin(plugin, categories) {
-        const categoryOptions = categories.map(cat => `<option value="${cat.name}" ${plugin.category === cat.name ? 'selected' : ''}>${cat.name}</option>`).join('');
+    _renderPlugin(plugin) {
+        const url = escapeHtml(plugin.url || '');
+        const title = escapeHtml(plugin.title || '');
+        const icon = escapeHtml(safeUrl(plugin.icon) || '/images/plugin-placeholder.png');
+        const link = escapeHtml(safeUrl(plugin.url));
+        const updated = new Date(plugin.last_modified || plugin.updated_at || plugin.created_at || NaN);
+        const otherCategories = (Array.isArray(plugin.categories) ? plugin.categories : []).filter(c => c && c !== plugin.category);
+
+        const details = [
+            ['fa-globe', 'filters.platform_label', PLATFORM_NAMES[plugin.platform] || i18n.t('common.unknown')],
+            ['fa-user', 'admin.filter_owner', plugin.owner],
+            ['fa-clock', 'admin.last_updated', isNaN(updated) ? '' : updated.toLocaleDateString(i18n.lang)],
+            ['fa-tags', 'admin.also_in', otherCategories.join(', ')]
+        ].filter(([, , value]) => value).map(([iconName, key, value]) =>
+            `<span title="${escapeHtml(i18n.t(key))}"><i class="fas ${iconName} me-1" aria-hidden="true"></i><span class="visually-hidden">${escapeHtml(i18n.t(key))}: </span>${escapeHtml(value)}</span>`);
+        if (plugin.pins.length) {
+            details.push(`<span class="badge bg-warning text-dark text-wrap"><i class="fas fa-thumbtack me-1"></i>${escapeHtml(i18n.t('common.pinned'))}: ${escapeHtml(plugin.pins.join(', '))}</span>`);
+        }
+        if (plugin.update_available) {
+            details.push(`<span class="badge bg-danger"><i class="fas fa-arrow-up me-1"></i>${escapeHtml(i18n.t('common.update_available'))}</span>`);
+        }
+
         return `
             <div class="col-md-6 mb-3">
-                <div class="card">
-                    <div class="card-body">
+                <div class="card h-100">
+                    <div class="card-body d-flex flex-column" data-url="${url}" data-owner="${escapeHtml(plugin.owner || '')}">
                         <div class="d-flex align-items-center mb-2">
-                            <img src="${plugin.icon || '/images/plugin-placeholder.png'}" style="width: 40px; height: 40px; margin-right: 10px;" alt="icon" loading="lazy">
-                            <div style="flex-grow: 1;">
-                                <input type="text" class="form-control form-control-sm mb-1 plugin-field plugin-title" value="${plugin.title}" data-url="${plugin.url}">
-                                <input type="text" class="form-control form-control-sm mb-1 plugin-field plugin-author" value="${plugin.author || i18n.t('common.unknown')}" data-url="${plugin.url}">
-                                <select class="form-select form-select-sm plugin-field plugin-category" data-url="${plugin.url}">
-                                    <option value="">${i18n.t('admin.no_category')}</option>${categoryOptions}
-                                </select>
+                            <img src="${icon}" style="width: 40px; height: 40px; margin-right: 10px;" alt="" loading="lazy">
+                            <div style="flex-grow: 1; min-width: 0;">
+                                <input type="text" class="form-control form-control-sm mb-1 plugin-field plugin-title" value="${title}" aria-label="${escapeHtml(i18n.t('admin.plugin_title'))}">
+                                <input type="text" class="form-control form-control-sm mb-1 plugin-field plugin-author" value="${escapeHtml(plugin.author || i18n.t('common.unknown'))}" aria-label="${escapeHtml(i18n.t('common.author'))}">
+                                <select class="form-select form-select-sm plugin-field plugin-category" aria-label="${escapeHtml(i18n.t('admin.filter_category'))}">${this._categoryOptions(plugin.category || '')}</select>
                             </div>
                         </div>
-                        <button class="btn btn-danger btn-sm delete-plugin-btn" data-url="${plugin.url}" data-title="${plugin.title}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
+                        <div class="d-flex flex-wrap align-items-center gap-2 small text-muted mb-3">${details.join('')}</div>
+                        <div class="d-flex gap-2 mt-auto">
+                            <button class="btn btn-danger btn-sm delete-plugin-btn" data-title="${title}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
+                            ${link ? `<a class="btn btn-outline-primary btn-sm" href="${link}" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt me-1"></i>${i18n.t('common.view')}</a>` : ''}
+                        </div>
                     </div>
                 </div>
             </div>`;

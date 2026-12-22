@@ -26,16 +26,15 @@ class TestTargetedUserWrites(unittest.TestCase):
     def admin_session(self):
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin'}))
 
     def assert_admin_password(self, password):
         ok, _ = verify_password(db.users.find_one({"username": "admin"})["password"], password)
         self.assertTrue(ok)
 
     def test_register_keeps_a_password_changed_meanwhile(self):
-        stale = webserver.load_users()
         db.users.update_one({"username": "admin"}, {"$set": {"password": hash_password("Nieuw123!")}})
-        with patch.object(webserver, "load_users", return_value=stale):
-            resp = self.app.post('/register', json={'username': 'w_user', 'password': 'Password123!'})
+        resp = self.app.post('/register', json={'username': 'w_user', 'password': 'Password123!'})
         self.assertEqual(resp.status_code, 200)
         self.assert_admin_password("Nieuw123!")
         self.assertIsNotNone(db.users.find_one({"username": "w_user"}))
@@ -138,10 +137,11 @@ class TestTargetedUserWrites(unittest.TestCase):
         db.users.insert_one({"username": "w_user", "password": old_hash, "role": "user"})
         with self.app.session_transaction() as sess:
             sess['user'] = 'w_user'
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'w_user'}))
         # The request read the user before a reset elsewhere replaced the hash.
-        stale = [{"username": "w_user", "password": old_hash, "role": "user"}]
+        stale = {"username": "w_user", "password": old_hash, "role": "user"}
         db.users.update_one({"username": "w_user"}, {"$set": {"password": hash_password("Reset123!")}})
-        with patch.object(webserver, "load_users", return_value=stale):
+        with patch.object(webserver, "get_current_user", return_value=stale):
             resp = self.app.post('/api/change-password',
                                  json={'old_password': 'Oud12345!', 'new_password': 'Nieuw12345!'})
         self.assertEqual(resp.status_code, 409)

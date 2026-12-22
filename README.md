@@ -408,7 +408,7 @@ More details about roles and permissions can be found in `ADMIN_ROLES.md`.
 - `POST /admin/users/<username>/role` – Change a user's role (admin). JSON body: `{"role": "...", "id": "<id from GET /admin/users>"}`.
   Both answer 400 without a valid `id`, and 409 when that account no longer matches (deleted, or the name registered again): reload the list and select the user again.
 - `GET /admin/plugins` – Get all plugins (admin)
-- `DELETE /admin/plugins/<path:url>` – Delete a plugin (admin)
+- `DELETE /admin/plugins/<path:url>?owner=<username>` – Delete one owner's plugin (admin)
 - `GET /admin/beta/prs` – Get open pull requests for beta updates (admin)
 - `GET /admin/beta/prs/<pr>/commits` – Get the commits of a pull request (admin)
 - `GET /admin/backup/download` – Download a full backup of the database (admin)

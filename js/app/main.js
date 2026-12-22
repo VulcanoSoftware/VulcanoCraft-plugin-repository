@@ -4,15 +4,7 @@ import Modals, { showAlertModal, showConfirmModal, showPinVersionModal } from '.
 import Filters from './filters.js';
 import Auth from './auth.js';
 import i18n from './i18n.js';
-
-function escapeHtml(value) {
-    return String(value)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, '&#39;');
-}
+import { escapeHtml } from './escape.js';
 
 class App {
     constructor() {
@@ -103,7 +95,7 @@ class App {
             this.serverCategories.forEach(cat => {
                 const name = typeof cat === 'object' ? cat.name : cat;
                 if (name) {
-                    html += `<option value="${name}">${name}</option>`;
+                    html += `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`;
                 }
             });
             select.innerHTML = html;
@@ -217,7 +209,7 @@ class App {
             this.serverCategories.forEach(cat => {
                 const name = typeof cat === 'object' ? cat.name : cat;
                 if (name) {
-                    html += `<option value="${name}">${name}</option>`;
+                    html += `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`;
                 }
             });
             select.innerHTML = html;
@@ -269,7 +261,7 @@ class App {
 
         const confirmed = await showConfirmModal({
             title: i18n.t('clear_category.title'),
-            message: i18n.t('clear_category.confirm', { category }),
+            message: i18n.t('clear_category.confirm', { category: escapeHtml(category) }),
             confirmText: i18n.t('modal.yes_delete_all'),
             confirmClass: 'btn-danger',
             iconClass: 'fas fa-trash-alt text-danger'
@@ -283,10 +275,10 @@ class App {
                 UI.showSuccessMessage(i18n.t('success.clear_category', { category }));
                 await this.loadAndRenderPlugins(this.filters.getFilterParams());
             } else {
-                await showAlertModal(data.error, i18n.t('warning.title'), 'fas fa-exclamation-triangle text-danger');
+                await showAlertModal(escapeHtml(data.error), i18n.t('warning.title'), 'fas fa-exclamation-triangle text-danger');
             }
         } catch (err) {
-            await showAlertModal(err.message, i18n.t('warning.title'), 'fas fa-exclamation-triangle text-danger');
+            await showAlertModal(escapeHtml(err.message), i18n.t('warning.title'), 'fas fa-exclamation-triangle text-danger');
         }
     }
 
@@ -413,11 +405,11 @@ class App {
     async proceedToBulkImport(items, isReplaceMode, selectedCategory, fileName) {
         const catText = selectedCategory === 'ALL'
             ? i18n.t('modal.all_categories_text')
-            : i18n.t('modal.category_text', { category: selectedCategory });
+            : i18n.t('modal.category_text', { category: escapeHtml(selectedCategory) });
 
         const confirmMsg = isReplaceMode
-            ? i18n.t('modal.confirm_replace_msg', { catText, count: items.length, fileName })
-            : i18n.t('modal.confirm_append_msg', { catText, count: items.length, fileName });
+            ? i18n.t('modal.confirm_replace_msg', { catText, count: items.length, fileName: escapeHtml(fileName) })
+            : i18n.t('modal.confirm_append_msg', { catText, count: items.length, fileName: escapeHtml(fileName) });
 
         const confirmed = await showConfirmModal({
             title: isReplaceMode ? i18n.t('nav.replace_txt') : i18n.t('nav.append_txt'),
@@ -615,13 +607,13 @@ class App {
                 <div class="d-flex align-items-center justify-content-center flex-wrap gap-3 p-3 rounded-3 bg-light border shadow-sm">
                     <div class="text-center min-w-0">
                         <small class="text-muted d-block fw-bold mb-1">${i18n.t('common.pinned')}</small>
-                        <span class="badge bg-warning text-dark fs-6 px-3 py-2 fw-bold text-wrap">${pinned}</span>
+                        <span class="badge bg-warning text-dark fs-6 px-3 py-2 fw-bold text-wrap">${escapeHtml(pinned)}</span>
                     </div>
                     <i class="fas fa-arrow-right text-muted fs-4 d-none d-sm-inline-block"></i>
                     <i class="fas fa-arrow-down text-muted fs-4 d-inline-block d-sm-none"></i>
                     <div class="text-center min-w-0">
                         <small class="text-muted d-block fw-bold mb-1">${i18n.t('common.latest') || 'Nieuwste'}</small>
-                        <span class="badge bg-success fs-6 px-3 py-2 fw-bold text-wrap">${latest}</span>
+                        <span class="badge bg-success fs-6 px-3 py-2 fw-bold text-wrap">${escapeHtml(latest)}</span>
                     </div>
                 </div>
             </div>`,

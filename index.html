@@ -9,6 +9,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js" integrity="sha384-d+vyQ0dYcymoP8ndq2hW7FGC50nqGdXUEgoOUGxbbkAJwZqL7h+jKN0GGgn9hFDS" crossorigin="anonymous" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/2.0.2/anime.min.js" integrity="sha384-9atDx0xPB099lQEyzgFCXU+VJUpNXc+PmPsPG0kTD5qjvDZK5yzMwMj8eof6Kqyz" crossorigin="anonymous"></script>
     <link href="style.css" rel="stylesheet">
+    <link href="/css/appearance.css" rel="stylesheet">
+    <script src="/js/appearance-init.js"></script>
   </head>
   <body>
     <!-- Floating Background Elements -->
@@ -775,14 +777,37 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" defer></script>
+    <script type="module" src="/js/app/appearance.js"></script>
     <script type="module" src="js/app/main.js"></script>
 
     <script>
       document.addEventListener("DOMContentLoaded", function () {
-        initGSAPAnimations();
+        if (animationsOn()) {
+          initGSAPAnimations();
+          initAnimeHeader();
+        }
         initInteractiveAnimations();
-        initAnimeHeader();
       });
+
+      function animationsOn() {
+        return document.documentElement.dataset.animations !== "off";
+      }
+
+      // Switched on or off in the appearance panel (js/app/appearance.js).
+      document.addEventListener("animations-changed", function () {
+        gsap.killTweensOf("*");
+        gsap.set(".navbar, .floating-add-btn, .btn, .plugin-icon, .floating-element", { clearProps: "transform,opacity" });
+        stopAnimeHeader();
+        if (animationsOn()) {
+          initGSAPAnimations();
+          initAnimeHeader();
+        }
+      });
+
+      // For animations that answer a mouse action.
+      function animateTo(target, vars) {
+        if (animationsOn()) gsap.to(target, vars);
+      }
 
       function initGSAPAnimations() {
         if (document.querySelector(".navbar")) {
@@ -807,7 +832,7 @@
         const pluginIcons = document.querySelectorAll(".plugin-icon");
         pluginIcons.forEach((icon) => {
           icon.addEventListener("mouseover", function () {
-            gsap.to(this, {
+            animateTo(this, {
               rotation: 10,
               scale: 1.15,
               duration: 0.3,
@@ -816,7 +841,7 @@
           });
 
           icon.addEventListener("mouseout", function () {
-            gsap.to(this, {
+            animateTo(this, {
               rotation: 0,
               scale: 1,
               duration: 0.3,
@@ -828,7 +853,7 @@
         const buttons = document.querySelectorAll(".btn");
         buttons.forEach((btn) => {
           btn.addEventListener("mouseover", function () {
-            gsap.to(this, {
+            animateTo(this, {
               scale: 1.03,
               duration: 0.3,
               ease: "power2.out",
@@ -836,7 +861,7 @@
           });
 
           btn.addEventListener("mouseout", function () {
-            gsap.to(this, {
+            animateTo(this, {
               scale: 1,
               duration: 0.28,
               ease: "power2.inOut",
@@ -844,7 +869,7 @@
           });
 
           btn.addEventListener("mousedown", function () {
-            gsap.to(this, {
+            animateTo(this, {
               scale: 0.97,
               duration: 0.12,
               ease: "power2.out",
@@ -852,7 +877,7 @@
           });
 
           btn.addEventListener("mouseup", function () {
-            gsap.to(this, {
+            animateTo(this, {
               scale: 1.03,
               duration: 0.16,
               ease: "power2.out",
@@ -868,7 +893,7 @@
         const floatingElements = document.querySelectorAll(".floating-element");
         floatingElements.forEach((element) => {
           element.addEventListener("click", function () {
-            gsap.to(this, {
+            animateTo(this, {
               scale: 1.2,
               rotation: "+=20",
               duration: 0.5,
@@ -876,7 +901,7 @@
             });
 
             setTimeout(() => {
-              gsap.to(this, {
+              animateTo(this, {
                 scale: 1,
                 rotation: "-=20",
                 duration: 1,
@@ -888,11 +913,21 @@
       }
     </script>
     <script>
+      let animeHeader = null;
+
+      function stopAnimeHeader() {
+        if (!animeHeader) return;
+        animeHeader.pause();
+        animeHeader = null;
+        const title = document.querySelector(".ml9 .letters");
+        title.textContent = title.textContent;
+      }
+
       function initAnimeHeader() {
         const textWrapper = document.querySelector(".ml9 .letters");
         if (!textWrapper || !window.anime) return;
         textWrapper.innerHTML = textWrapper.textContent.replace(/\S/g, "<span class='letter'>$&</span>");
-        window.anime
+        animeHeader = window.anime
           .timeline({ loop: true })
           .add({
             targets: ".ml9 .letter",

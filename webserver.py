@@ -21,7 +21,7 @@ from flask_limiter.util import get_remote_address
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
 from bson.json_util import dumps as bson_dumps, loads as bson_loads
-from bson import ObjectId, Int64
+from bson import Decimal128, ObjectId, Int64
 from bson.json_util import CANONICAL_JSON_OPTIONS
 
 app = Flask(__name__)
@@ -49,6 +49,15 @@ def _log_exception(context, exc):
 @app.errorhandler(429)
 def ratelimit_handler(e):
     return jsonify({'error': 'Te veel verzoeken. Probeer het later opnieuw.'}), 429
+
+class AccountUnavailable(Exception):
+    """De database gaf geen antwoord: onbekend of de sessie nog geldig is."""
+
+@app.errorhandler(AccountUnavailable)
+def account_unavailable_handler(e):
+    # Not 401: the login may be fine, so the browser must not act as logged out.
+    return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 503
+
 env_name = os.getenv("FLASK_ENV", "development")
 secret_key = os.getenv("FLASK_SECRET_KEY")
 if env_name == "production" and not secret_key:
@@ -310,23 +319,26 @@ def remove_user_plugin_category(username, url, category):
         print(f"Fout bij verwijderen categorie voor plugin: {e}")
         return False
 
-def delete_any_plugin(url):
+def _owned_plugin_filter(url, owner):
+    """Filter voor de plugin van één eigenaar; anderen kunnen dezelfde URL hebben.
+
+    Een lege eigenaar staat voor plugins zonder (bruikbare) eigenaar, zoals de
+    adminlijst ze toont."""
+    # MongoDB also looks inside lists (possible after restoring a backup).
+    if owner:
+        return {"url": url, "owner": {"$eq": owner, "$not": {"$type": "array"}}}
+    return {"url": url, "$or": [{"owner": ""}, {"owner": {"$type": "array"}},
+                                {"owner": {"$not": {"$type": "string"}}}]}
+
+def delete_any_plugin(url, owner):
     """Verwijder plugin (admin functie)"""
     try:
-        result = db.plugins.delete_many({"url": url})
+        result = db.plugins.delete_many(_owned_plugin_filter(url, owner))
         return result.deleted_count > 0
     except Exception as e:
         print(f"Fout bij verwijderen plugin: {e}")
         return False
 
-def load_users():
-    """Laad gebruikers"""
-    try:
-        users = list(db.users.find({}, {"_id": 0}))
-        return users
-    except Exception:
-        return []
-    
 def sanitize_str(val):
     """Ensure value is strictly a string to prevent NoSQL injection."""
     if not isinstance(val, str):
@@ -381,7 +393,7 @@ def verify_password(stored_hash, password):
 def require_login(f):
     """Decorator voor login vereiste"""
     def wrapper(*args, **kwargs):
-        if 'user' not in session:
+        if not get_current_user():
             return jsonify({'error': 'Login vereist'}), 401
         return f(*args, **kwargs)
     wrapper.__name__ = f.__name__
@@ -408,11 +420,47 @@ def require_co_admin(f):
     return wrapper
 
 def get_current_user():
-    """Haal huidige gebruiker op"""
+    """Haal huidige gebruiker op.
+
+    Een sessie hoort bij één account, niet bij een naam: na het verwijderen van
+    een account mag een oude sessie niet werken voor wie de naam later registreert.
+    """
     if 'user' not in session:
         return None
-    users = load_users()
-    return next((u for u in users if u['username'] == session['user']), None)
+    try:
+        user = db.users.find_one({'username': session['user']})
+    except Exception as e:
+        _log_exception('laden van gebruiker', e)
+        raise AccountUnavailable() from e
+    if not user or session.get('uid') != account_id(user):
+        # Also sessions from before 'uid' existed: those log in once more.
+        end_session()
+        return None
+    user.pop('_id')
+    return user
+
+def account_id(user):
+    """Id van een account als tekst, met het BSON-type erbij (42 is niet "42")."""
+    return bson_dumps(user['_id'], json_options=CANONICAL_JSON_OPTIONS)
+
+def start_session(user):
+    """Log een gebruiker in; 'user' is het document uit de database, met _id."""
+    session['user'] = user['username']
+    session['uid'] = account_id(user)
+
+def session_user_filter():
+    """Filter voor precies het account van deze sessie, voor schrijfacties: de naam
+    kan sinds de controle verwijderd en opnieuw geregistreerd zijn."""
+    value = bson_loads(session['uid'], json_options=CANONICAL_JSON_OPTIONS)
+    query = {'$eq': value}
+    id_type = _bson_id_type(value)
+    if id_type:  # 42 and 42.0 are equal to MongoDB
+        query['$type'] = id_type
+    return {'username': session['user'], '_id': query}
+
+def end_session():
+    session.pop('user', None)
+    session.pop('uid', None)
 
 def load_settings():
     """Laad instellingen"""
@@ -605,13 +653,15 @@ def api_user_discord_webhook():
     webhook_url = sanitize_str(data.get('webhook_url', ''))
     enabled = bool(data.get('enabled', False))
 
-    db.users.update_one(
-        {"username": username},
+    result = db.users.update_one(
+        session_user_filter(),
         {"$set": {
             "discord_webhook_url": webhook_url,
             "discord_notifications_enabled": enabled
         }}
     )
+    if result.matched_count == 0:
+        return jsonify({'error': 'Gebruiker niet gevonden'}), 404
     return jsonify({'success': True, 'webhook_url': webhook_url, 'enabled': enabled})
 
 @app.route('/api/user/discord_webhook/test', methods=['POST'])
@@ -876,7 +926,19 @@ def is_plugin_included(plugin, search_term, selected_version, selected_platforms
         return _check_include_general_filters(plugin, search_term, selected_version, sel_platforms, sel_loaders, p_provided, l_provided)
     return _check_exclude_general_filters(plugin, search_term, selected_version, sel_platforms, sel_loaders, p_provided, l_provided)
 
+def _plugin_text_sort_key(field):
+    """Sorteer op een tekstveld en daarna op titel, zonder onderscheid in hoofdletters."""
+    return lambda p: (str(p.get(field) or '').lower(), str(p.get('title') or '').lower())
+
+
 def sort_plugins(plugins, sort_by):
+    field, _, direction = str(sort_by or '').rpartition('_')
+    if field in ('author', 'owner', 'category') and direction in ('asc', 'desc'):
+        # Plugins without a value always go last, in both directions.
+        filled = [p for p in plugins if p.get(field)]
+        empty = [p for p in plugins if not p.get(field)]
+        filled.sort(key=_plugin_text_sort_key(field), reverse=direction == 'desc')
+        return filled + sorted(empty, key=_plugin_text_sort_key('title'))
     if sort_by == 'name_asc':
         return sorted(plugins, key=lambda p: (p.get('title') or '').lower())
     elif sort_by == 'name_desc':
@@ -1115,8 +1177,7 @@ def login():
         if not username or not password:
             return jsonify({'error': 'Gebruikersnaam en wachtwoord vereist'}), 400
         
-        users = load_users()
-        user = next((u for u in users if u['username'] == username), None)
+        user = db.users.find_one({'username': username})
         
         if user:
             is_valid, needs_rehash = verify_password(user.get('password', ''), password)
@@ -1127,7 +1188,7 @@ def login():
                     # password changed in the meantime is never overwritten.
                     db.users.update_one({"username": username, "password": user.get('password')},
                                         {"$set": {"password": new_hash}})
-                session['user'] = user['username']
+                start_session(user)
                 return jsonify({'success': True, 'language': user.get('language', 'nl')})
 
         return jsonify({'error': 'Ongeldige inloggegevens'}), 401
@@ -1139,7 +1200,7 @@ def login():
 @app.route('/logout', methods=['POST'])
 def logout():
     """Logout gebruiker"""
-    session.pop('user', None)
+    end_session()
     return jsonify({'success': True})
 
 @app.route('/api/change-password', methods=['POST'])
@@ -1846,27 +1907,100 @@ def auth_status():
     """Check login status"""
     user = get_current_user()
     return jsonify({
-        'logged_in': 'user' in session, 
-        'username': session.get('user'),
+        'logged_in': bool(user),
+        'username': user['username'] if user else None,
+        'account_id': session['uid'] if user else None,
         'role': user.get('role', 'user') if user else 'user',
-        'language': user.get('language', 'nl') if user else 'nl'
+        'language': user.get('language', 'nl') if user else 'nl',
+        # None: this account never saved preferences.
+        'preferences': clean_preferences(user.get('preferences')) if user and 'preferences' in user else None
     })
 
 @app.route('/api/user/language', methods=['POST'])
 @require_login
 def update_user_language():
     """Update user language preference"""
-    username = session.get('user')
     data = request.get_json() or {}
     lang = data.get('language', 'nl')
     if lang not in ['nl', 'en', 'de', 'fr', 'el', 'es', 'it', 'pt', 'pl', 'tr']:
         return jsonify({'error': 'Ongeldige taal'}), 400
 
     try:
-        db.users.update_one({'username': username}, {'$set': {'language': lang}})
+        result = db.users.update_one(session_user_filter(), {'$set': {'language': lang}})
+        if result.matched_count == 0:
+            return jsonify({'error': 'Gebruiker niet gevonden'}), 404
         return jsonify({'success': True, 'language': lang})
     except Exception as e:
         _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
+
+# Allowed values per preference; the first one is the default. The ids match
+# js/appearance-init.js, js/app/appearance.js and css/appearance.css.
+PREFERENCE_CHOICES = {
+    'theme': ('vulcano', 'light', 'ocean', 'forest', 'midnight', 'nether', 'end', 'contrast'),
+    'accent': ('theme', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'teal'),
+    'font': ('default', 'inter', 'poppins', 'nunito', 'roboto-slab', 'atkinson',
+             'opendyslexic', 'jetbrains-mono', 'pixelify'),
+    'font_size': (100, 80, 85, 90, 95, 105, 110, 115, 120, 125, 130, 135, 140),
+    'density': ('comfortable', 'compact'),
+    'corners': ('round', 'square'),
+    'animations': (True, False),
+    'admin_plugins_sort': ('name_asc', 'name_desc', 'author_asc', 'author_desc', 'owner_asc', 'owner_desc',
+                           'category_asc', 'category_desc', 'platform_asc', 'platform_desc',
+                           'updated_desc', 'updated_asc', 'added_desc', 'added_asc'),
+    'admin_plugins_per_page': (20, 40, 100, 0),
+}
+
+
+def _is_valid_preference(key, value):
+    # The type check keeps 1/True and 100/100.0 apart, and unhashable or
+    # nested values out.
+    return any(type(value) is type(choice) and value == choice for choice in PREFERENCE_CHOICES[key])
+
+
+def clean_preferences(stored):
+    """Volledige set voorkeuren; ontbrekende of ongeldige waarden worden de standaard."""
+    stored = stored if isinstance(stored, dict) else {}
+    return {
+        key: stored[key] if key in stored and _is_valid_preference(key, stored[key]) else choices[0]
+        for key, choices in PREFERENCE_CHOICES.items()
+    }
+
+
+@app.route('/api/user/preferences', methods=['POST'])
+@require_login
+def update_user_preferences():
+    """Bewaar weergavevoorkeuren op het account; alleen de meegestuurde velden wijzigen.
+
+    'account_id' is het account waarvoor de keuze gemaakt is: een ander tabblad
+    kan intussen met een ander account zijn ingelogd. Met 'only_if_empty' wordt niets
+    overschreven als het account al voorkeuren heeft. Beide geven anders een 409.
+    """
+    data = request.get_json(silent=True)
+    preferences = data.get('preferences') if isinstance(data, dict) else None
+    if not isinstance(preferences, dict) or not preferences:
+        return jsonify({'error': 'Ongeldige voorkeuren'}), 400
+    for key, value in preferences.items():
+        if key not in PREFERENCE_CHOICES or not _is_valid_preference(key, value):
+            return jsonify({'error': 'Ongeldige voorkeuren'}), 400
+
+    if data.get('account_id') != session['uid']:
+        return jsonify({'error': 'Er is een ander account ingelogd'}), 409
+
+    try:
+        query = session_user_filter()
+        if data.get('only_if_empty'):
+            query['preferences'] = {'$exists': False}
+        result = db.users.update_one(
+            query, {'$set': {f'preferences.{key}': value for key, value in preferences.items()}}
+        )
+        if result.matched_count == 0:
+            if db.users.find_one(session_user_filter(), {'_id': 1}):
+                return jsonify({'error': 'Dit account heeft al voorkeuren'}), 409
+            return jsonify({'error': 'Gebruiker niet gevonden'}), 404
+        return jsonify({'success': True})
+    except Exception as e:
+        _log_exception('opslaan van voorkeuren', e)
         return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/registration-status')
@@ -1894,8 +2028,7 @@ def admin_login():
     if not username or not password:
         return jsonify({'error': 'Gebruikersnaam en wachtwoord vereist'}), 400
 
-    users = load_users()
-    user = next((u for u in users if u['username'] == username), None)
+    user = db.users.find_one({'username': username})
 
     if user:
         is_valid, needs_rehash = verify_password(user.get('password', ''), password)
@@ -1907,7 +2040,7 @@ def admin_login():
                 # Only replace the hash that was just verified.
                 db.users.update_one({"username": username, "password": user.get('password')},
                                     {"$set": {"password": new_hash}})
-            session['user'] = username
+            start_session(user)
             return jsonify({'success': True, 'role': user.get('role')})
 
     return jsonify({'error': 'Ongeldige inloggegevens'}), 401
@@ -1915,7 +2048,7 @@ def admin_login():
 @app.route('/admin/logout', methods=['POST'])
 def admin_logout():
     """Admin logout"""
-    session.pop('user', None)
+    end_session()
     return jsonify({'success': True})
 
 @app.route('/admin/check-session')
@@ -1951,7 +2084,7 @@ def admin_get_users():
             # Canonical Extended JSON keeps the exact BSON type of the id
             # (ObjectId, or the string/int/long/double id of an account
             # restored from an older backup).
-            'id': bson_dumps(u['_id'], json_options=CANONICAL_JSON_OPTIONS),
+            'id': account_id(u),
             'role': u.get('role', 'user'),
             'plugin_count': plugin_count,
             'discord_webhook_url': u.get('discord_webhook_url', ''),
@@ -2114,6 +2247,8 @@ def _bson_id_type(value):
         return 'int' if -2**31 <= value < 2**31 else 'long'
     if isinstance(value, float):
         return 'double'
+    if isinstance(value, Decimal128):
+        return 'decimal'
     return None
 
 
@@ -2122,7 +2257,7 @@ def _selected_user_filter(username, user_id):
 
     user_id is the canonical Extended JSON id from /admin/users, so the id
     keeps its exact BSON type: {"$oid": ...} for an ObjectId, a string, or
-    {"$numberInt"/"$numberLong"/"$numberDouble": ...} for an account
+    {"$numberInt"/"$numberLong"/"$numberDouble"/"$numberDecimal": ...} for an account
     restored from an older backup. The filter checks that type too, because
     MongoDB compares numbers by value (42 would also match 42.0). Returns
     None for a missing or malformed id. With the id in the filter a stale
@@ -2193,30 +2328,122 @@ def admin_change_role(username):
         return jsonify({'error': 'Gebruiker niet gevonden of intussen gewijzigd; laad de lijst opnieuw'}), 409
     return jsonify({'success': True})
 
+def _text_list(value):
+    """Alleen de niet-lege teksten uit een lijst; al het andere valt weg."""
+    return [v for v in value if isinstance(v, str) and v] if isinstance(value, list) else []
+
+
+def _with_clean_metadata(plugin):
+    """Kopie met bruikbare types, zodat één kapot document de adminlijst niet blokkeert."""
+    clean = dict(plugin)
+    for field in ('title', 'author', 'owner', 'url', 'description', 'category', 'versions'):
+        if not isinstance(clean.get(field), str):
+            clean[field] = ''
+    for field in ('categories', 'tags', 'loaders'):
+        clean[field] = _text_list(clean.get(field))
+    return clean
+
+
+def _all_plugin_categories(plugin):
+    """Alle categorieën van een plugin, ook als 'category' niet in 'categories' staat."""
+    cats = extract_plugin_categories(plugin)
+    if plugin.get('category'):
+        cats.add(plugin['category'])
+    return cats
+
+
+def _plugin_pins(plugin):
+    """Alle pins die ergens gelden: per categorie, of globaal zonder categorie."""
+    pins = [get_effective_pinned_version(plugin, cat) for cat in _all_plugin_categories(plugin) or [None]]
+    return {pin for pin in pins if isinstance(pin, str) and pin}
+
+
+def _version_key(version):
+    # Capped: int() refuses thousands of digits, and any user can store them.
+    parts = [int(n[:18]) for n in re.findall(r'[0-9]+', version)]
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return parts
+
+
+def _has_pin_update(plugin):
+    """Is er een nieuwere Minecraft-versie dan die van een pin, zoals "1.0.0 (1.21)"?
+
+    Zelfde regel als _isUpdateAvailable in js/app/ui.js.
+    """
+    supported = [_version_key(v) for v in str(plugin.get('versions') or '').split()]
+    if not supported:
+        return False
+    pinned_games = [re.search(r'\(([^()]+)\)$', str(pin).strip()) for pin in _plugin_pins(plugin)]
+    return any(max(supported) > _version_key(m.group(1)) for m in pinned_games if m)
+
+
+ADMIN_PLUGIN_STATUSES = {
+    'pinned': lambda p: bool(_plugin_pins(p)),
+    'unpinned': lambda p: not _plugin_pins(p),
+    'update': _has_pin_update,
+}
+
+
+def _matches_choice(selected, values):
+    """Vergelijk een filterkeuze met de waarden van een plugin."""
+    return not selected or selected in values
+
+
+def _matches_admin_filters(plugin, filters):
+    if not (_matches_choice(filters['category'], _all_plugin_categories(plugin))
+            and _matches_choice(filters['owner'], [plugin.get('owner')])
+            and _matches_choice(filters['platform'], [get_platform_from_url(plugin.get('url', ''))])
+            and _matches_choice(filters['loader'], plugin.get('loaders') or [])
+            and _matches_choice(filters['version'], str(plugin.get('versions') or '').split())):
+        return False
+    # Separate flags, because any text can be the name of a category.
+    if filters['no_category'] and _all_plugin_categories(plugin):
+        return False
+    if filters['no_loader'] and plugin.get('loaders'):
+        return False
+    status = ADMIN_PLUGIN_STATUSES.get(filters['status'])
+    if status and not status(plugin):
+        return False
+    # Every word must occur somewhere, in any field and order.
+    haystack = ' '.join(str(plugin.get(f) or '') for f in ('title', 'author', 'owner', 'url', 'description')).lower()
+    return all(word in haystack for word in filters['search'].lower().split())
+
+
+def _admin_plugin_facets(plugins):
+    """Aantallen per filterkeuze, over alle plugins."""
+    facets = {'categories': {}, 'owners': {}, 'platforms': {}, 'loaders': {}, 'versions': {},
+              'no_category': 0, 'no_loader': 0}
+
+    def count(facet, values):
+        for value in values:
+            if value:
+                facets[facet][value] = facets[facet].get(value, 0) + 1
+
+    for p in plugins:
+        count('categories', _all_plugin_categories(p))
+        facets['no_category'] += not _all_plugin_categories(p)
+        count('owners', [p.get('owner')])
+        count('platforms', [get_platform_from_url(p.get('url', ''))])
+        count('loaders', set(p.get('loaders') or []))
+        facets['no_loader'] += not p.get('loaders')
+        count('versions', set(str(p.get('versions') or '').split()))
+    return facets
+
+
 @app.route('/admin/plugins', methods=['GET'])
 @require_co_admin
 def admin_get_plugins():
-    """Haal alle plugins op met optionele paginering en zoek/categorie filters"""
-    all_plugins = load_plugins()
+    """Haal alle plugins op met optionele filters, sortering en paginering"""
+    all_plugins = [_with_clean_metadata(p) for p in load_plugins()]
 
-    search = request.args.get('search', '').strip().lower()
-    category = request.args.get('category', '').strip()
+    filter_names = ('search', 'category', 'no_category', 'owner', 'platform', 'loader', 'no_loader',
+                    'version', 'status')
+    filters = {name: request.args.get(name, '').strip() for name in filter_names}
+    filtered_plugins = [p for p in all_plugins if _matches_admin_filters(p, filters)]
+    filtered_plugins = sort_plugins(filtered_plugins, request.args.get('sort', ''))
 
-    filtered_plugins = []
-    for p in all_plugins:
-        if category:
-            cats = p.get('categories') or ([p.get('category')] if p.get('category') else [])
-            if category not in cats and p.get('category') != category:
-                continue
-        if search:
-            title = (p.get('title') or '').lower()
-            author = (p.get('author') or '').lower()
-            url = (p.get('url') or '').lower()
-            if search not in title and search not in author and search not in url:
-                continue
-        filtered_plugins.append(p)
-
-    if 'page' in request.args or 'per_page' in request.args or 'search' in request.args or 'category' in request.args:
+    if request.args:
         try:
             page = int(request.args.get('page', 1))
         except ValueError:
@@ -2238,7 +2465,10 @@ def admin_get_plugins():
             paginated_plugins = filtered_plugins
 
         return jsonify({
-            'plugins': paginated_plugins,
+            'plugins': [{**p, 'update_available': _has_pin_update(p), 'pins': sorted(_plugin_pins(p)),
+                         'platform': get_platform_from_url(p.get('url', ''))} for p in paginated_plugins],
+            'facets': _admin_plugin_facets(all_plugins),
+            'total_all': len(all_plugins),
             'total': total,
             'page': page,
             'per_page': per_page,
@@ -2251,7 +2481,10 @@ def admin_get_plugins():
 @require_co_admin
 def admin_delete_plugin(url):
     """Verwijder plugin (admin)"""
-    if delete_any_plugin(url):
+    owner = request.args.get('owner')
+    if owner is None:
+        return jsonify({'error': 'Geen eigenaar opgegeven'}), 400
+    if delete_any_plugin(url, owner):
         return jsonify({'success': True})
     return jsonify({'error': 'Plugin niet gevonden'}), 404
 
@@ -2265,6 +2498,10 @@ def admin_update_plugin_details(url):
         new_author = data.get('author')
         new_category = data.get('category')
 
+        owner = request.args.get('owner')
+
+        if owner is None:
+            return jsonify({'error': 'Geen eigenaar opgegeven'}), 400
         if not new_title or not new_author:
             return jsonify({'error': 'Titel en auteur zijn vereist'}), 400
 
@@ -2276,7 +2513,7 @@ def admin_update_plugin_details(url):
             update_data["category"] = new_category
 
         result = db.plugins.update_many(
-            {"url": url},
+            _owned_plugin_filter(url, owner),
             {"$set": update_data},
         )
 
@@ -2367,6 +2604,9 @@ def add_plugin():
                 plugin_data['pinned_version'] = pinned_version
             else:
                 plugin_data.pop('pinned_version')
+        # De lijsten op de site rekenen op een lijst met teksten.
+        if isinstance(plugin_data, dict) and 'loaders' in plugin_data:
+            plugin_data['loaders'] = _text_list(plugin_data['loaders'])
 
         if add_user_plugin(username, plugin_data):
             return jsonify({'success': True, 'message': 'Plugin succesvol toegevoegd'})
