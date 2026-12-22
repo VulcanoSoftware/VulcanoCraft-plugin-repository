@@ -21,7 +21,7 @@ from flask_limiter.util import get_remote_address
 from pymongo import MongoClient
 from pymongo.errors import DuplicateKeyError
 from bson.json_util import dumps as bson_dumps, loads as bson_loads
-from bson import ObjectId, Int64
+from bson import Decimal128, ObjectId, Int64
 from bson.json_util import CANONICAL_JSON_OPTIONS
 
 app = Flask(__name__)
@@ -2247,6 +2247,8 @@ def _bson_id_type(value):
         return 'int' if -2**31 <= value < 2**31 else 'long'
     if isinstance(value, float):
         return 'double'
+    if isinstance(value, Decimal128):
+        return 'decimal'
     return None
 
 
@@ -2255,7 +2257,7 @@ def _selected_user_filter(username, user_id):
 
     user_id is the canonical Extended JSON id from /admin/users, so the id
     keeps its exact BSON type: {"$oid": ...} for an ObjectId, a string, or
-    {"$numberInt"/"$numberLong"/"$numberDouble": ...} for an account
+    {"$numberInt"/"$numberLong"/"$numberDouble"/"$numberDecimal": ...} for an account
     restored from an older backup. The filter checks that type too, because
     MongoDB compares numbers by value (42 would also match 42.0). Returns
     None for a missing or malformed id. With the id in the filter a stale

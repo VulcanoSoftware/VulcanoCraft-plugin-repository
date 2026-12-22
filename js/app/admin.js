@@ -1307,7 +1307,7 @@ class AdminPage {
                         <i class="fas fa-user-circle" style="font-size: 3rem; color: #6c757d;"></i>
                         <h6 class="card-title mt-1 mb-1">${escapeHtml(user.username)}</h6>
                         <div class="d-flex justify-content-center flex-wrap gap-1 mb-2">
-                            <span class="badge ${this._getRoleBadgeClass(user.role)}">${user.role}</span>
+                            <span class="badge ${this._getRoleBadgeClass(user.role)}">${escapeHtml(user.role)}</span>
                             <span class="badge bg-primary"><i class="fas fa-puzzle-piece me-1"></i>${user.plugin_count} ${pluginWord}</span>
                         </div>
                         <div>${webhookBadge}</div>

@@ -7,6 +7,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 import mongomock
+from bson import Decimal128
 
 mongo_patcher = patch('pymongo.MongoClient', mongomock.MongoClient)
 mongo_patcher.start()
@@ -168,6 +169,15 @@ class TestSessionBelongsToOneAccount(Base):
             'account_id': 'true', 'preferences': {'theme': 'end'}}).status_code, 200)
         self.assertEqual(self.app.post('/api/user/language', json={'language': 'fr'}).status_code, 200)
         self.assertEqual(db.users.find_one({'username': 'dave'})['language'], 'fr')
+
+    def test_decimal_account_id_is_matched_with_its_type(self):
+        # MongoDB finds Decimal128("42") equal to 42, so the type must be in the filter.
+        account = {'_id': Decimal128('42'), 'username': 'dave'}
+        expected = {'username': 'dave', '_id': {'$eq': Decimal128('42'), '$type': 'decimal'}}
+        with app.test_request_context():
+            webserver.start_session(account)
+            self.assertEqual(webserver.session_user_filter(), expected)
+        self.assertEqual(webserver._selected_user_filter('dave', webserver.account_id(account)), expected)
 
     def test_database_failure_is_not_a_logout(self):
         self.login('bob')
