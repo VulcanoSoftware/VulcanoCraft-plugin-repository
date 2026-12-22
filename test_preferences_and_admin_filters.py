@@ -133,6 +133,26 @@ class TestSessionBelongsToOneAccount(Base):
         db.users.insert_one({'username': 'admin', 'password': 'x', 'role': 'admin'})
         self.assertEqual(self.app.get('/admin/plugins').status_code, 403)
 
+    def test_write_does_not_reach_an_account_that_replaced_this_one(self):
+        self.login('bob')
+        checked = webserver.get_current_user
+
+        def replaced_after_check():
+            user = checked()
+            db.users.delete_one({'username': 'bob'})
+            db.users.insert_one({'username': 'bob', 'password': 'x', 'role': 'user'})
+            return user
+
+        for path, body, status in (
+                ('/api/user/preferences', {'preferences': {'theme': 'end'}}, 404),
+                ('/api/user/language', {'language': 'fr'}, 200),
+                ('/api/user/discord_webhook', {'webhook_url': 'https://example.com'}, 200)):
+            with self.subTest(path), patch.object(webserver, 'get_current_user', replaced_after_check):
+                self.login('bob')
+                body['account_id'] = webserver.account_id(db.users.find_one({'username': 'bob'}))
+                self.assertEqual(self.app.post(path, json=body).status_code, status)
+                self.assertEqual(set(db.users.find_one({'username': 'bob'})), {'_id', 'username', 'password', 'role'})
+
     def test_account_id_keeps_its_type(self):
         db.users.insert_one({'_id': '42', 'username': 'dave', 'password': 'x', 'role': 'user'})
         self.login('dave')

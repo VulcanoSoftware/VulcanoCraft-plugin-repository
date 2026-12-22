@@ -446,6 +446,11 @@ def start_session(user):
     session['user'] = user['username']
     session['uid'] = account_id(user)
 
+def session_user_filter():
+    """Filter voor precies het account van deze sessie, voor schrijfacties: de naam
+    kan sinds de controle verwijderd en opnieuw geregistreerd zijn."""
+    return _selected_user_filter(session['user'], session['uid'])
+
 def end_session():
     session.pop('user', None)
     session.pop('uid', None)
@@ -642,7 +647,7 @@ def api_user_discord_webhook():
     enabled = bool(data.get('enabled', False))
 
     db.users.update_one(
-        {"username": username},
+        session_user_filter(),
         {"$set": {
             "discord_webhook_url": webhook_url,
             "discord_notifications_enabled": enabled
@@ -1906,14 +1911,13 @@ def auth_status():
 @require_login
 def update_user_language():
     """Update user language preference"""
-    username = session.get('user')
     data = request.get_json() or {}
     lang = data.get('language', 'nl')
     if lang not in ['nl', 'en', 'de', 'fr', 'el', 'es', 'it', 'pt', 'pl', 'tr']:
         return jsonify({'error': 'Ongeldige taal'}), 400
 
     try:
-        db.users.update_one({'username': username}, {'$set': {'language': lang}})
+        db.users.update_one(session_user_filter(), {'$set': {'language': lang}})
         return jsonify({'success': True, 'language': lang})
     except Exception as e:
         _log_exception('API-actie', e)
@@ -1969,19 +1973,18 @@ def update_user_preferences():
         if key not in PREFERENCE_CHOICES or not _is_valid_preference(key, value):
             return jsonify({'error': 'Ongeldige voorkeuren'}), 400
 
-    username = session['user']
     if data.get('account_id') != session['uid']:
         return jsonify({'error': 'Er is een ander account ingelogd'}), 409
 
     try:
-        query = {'username': username}
+        query = session_user_filter()
         if data.get('only_if_empty'):
             query['preferences'] = {'$exists': False}
         result = db.users.update_one(
             query, {'$set': {f'preferences.{key}': value for key, value in preferences.items()}}
         )
         if result.matched_count == 0:
-            if db.users.find_one({'username': username}, {'_id': 1}):
+            if db.users.find_one(session_user_filter(), {'_id': 1}):
                 return jsonify({'error': 'Dit account heeft al voorkeuren'}), 409
             return jsonify({'error': 'Gebruiker niet gevonden'}), 404
         return jsonify({'success': True})
