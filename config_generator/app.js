@@ -255,9 +255,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function getPullCmd() {
     if (previewContext) {
-      // Subshell without app/Compose variables from the user's shell (they
-      // would override .env); Docker settings such as DOCKER_CONTEXT stay.
-      return `( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1); docker compose pull app cron && docker compose up -d )`;
+      // Subshell without app/Compose variables and image selectors from the
+      // user's shell (they would override .env); Docker settings such as
+      // DOCKER_CONTEXT stay.
+      return `( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=|VULC?ANOCRAFT_IMAGE=)' | cut -d= -f1); docker compose pull app cron && docker compose up -d )`;
     }
     return PULL_CMD;
   }
