@@ -1,5 +1,6 @@
 import API from './api.js';
 import i18n from './i18n.js';
+import { escapeHtml, safeUrl } from './escape.js';
 
 class ChangesPage {
     constructor() {
@@ -128,7 +129,7 @@ class ChangesPage {
             html += `
                 <div class="mb-4">
                     <div class="d-flex align-items-center mb-3">
-                        <span class="change-date-header badge fs-6 fw-bold me-2"><i class="far fa-calendar-alt me-1"></i> ${dateStr}</span>
+                        <span class="change-date-header badge fs-6 fw-bold me-2"><i class="far fa-calendar-alt me-1"></i> ${escapeHtml(dateStr)}</span>
                         <hr class="flex-grow-1 my-0 opacity-50 border-secondary">
                     </div>
                     <div class="row g-3">
@@ -171,7 +172,7 @@ class ChangesPage {
         };
         this.actionCounts.innerHTML = Object.entries(actionCounts)
             .sort((a, b) => b[1] - a[1])
-            .map(([action, num]) => `<span class="badge ${style[action] || 'bg-info text-dark'}">${num}&times; ${labels[action] || action}</span>`)
+            .map(([action, num]) => `<span class="badge ${style[action] || 'bg-info text-dark'}">${num}&times; ${labels[action] || escapeHtml(action)}</span>`)
             .join('');
     }
 
@@ -230,13 +231,8 @@ class ChangesPage {
         };
     }
 
-    _escapeText(value) {
-        return String(value === undefined || value === null ? '' : value)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }
-
     _renderPills(versions, cls) {
-        return `<div class="change-pills">${versions.map(v => `<span class="change-pill ${cls}">${this._escapeText(v)}</span>`).join('')}</div>`;
+        return `<div class="change-pills">${versions.map(v => `<span class="change-pill ${cls}">${escapeHtml(v)}</span>`).join('')}</div>`;
     }
 
     _renderDiffRow(icon, colorCls, count, label, pills) {
@@ -249,7 +245,7 @@ class ChangesPage {
 
         const beforeLabel = i18n.t('changes.versions_before') || 'Voor';
         const afterLabel = i18n.t('changes.versions_after') || 'Na';
-        const tooltip = this._escapeAttr(`${beforeLabel}: ${oldList.join(', ') || '-'} | ${afterLabel}: ${newList.join(', ') || '-'}`);
+        const tooltip = escapeHtml(`${beforeLabel}: ${oldList.join(', ') || '-'} | ${afterLabel}: ${newList.join(', ') || '-'}`);
 
         const rows = [];
         if (added.length) {
@@ -264,11 +260,6 @@ class ChangesPage {
         return `<div class="change-diff" title="${tooltip}">${rows.join('')}</div>`;
     }
 
-    _escapeAttr(value) {
-        return String(value === undefined || value === null ? '' : value)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-
     _getDomain(url) {
         try {
             return new URL(url).hostname.replace(/^www\./, '');
@@ -279,23 +270,23 @@ class ChangesPage {
 
     _renderCardIcon(iconUrl, titleText) {
         const firstLetter = (titleText || 'P')[0].toUpperCase();
-        if (!iconUrl) return `<div class="change-plugin-icon change-plugin-icon-letter">${this._escapeText(firstLetter)}</div>`;
-        return `<img src="${this._escapeAttr(iconUrl)}" alt="" class="change-plugin-icon" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="change-plugin-icon change-plugin-icon-letter" style="display:none;">${this._escapeText(firstLetter)}</div>`;
+        if (!iconUrl) return `<div class="change-plugin-icon change-plugin-icon-letter">${escapeHtml(firstLetter)}</div>`;
+        return `<img src="${escapeHtml(iconUrl)}" alt="" class="change-plugin-icon" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="change-plugin-icon change-plugin-icon-letter" style="display:none;">${escapeHtml(firstLetter)}</div>`;
     }
 
     _renderMetaBadge(icon, text) {
         if (!text) return '';
-        return `<span class="change-meta-badge"><i class="fas ${icon} me-1"></i>${this._escapeText(text)}</span>`;
+        return `<span class="change-meta-badge"><i class="fas ${icon} me-1"></i>${escapeHtml(text)}</span>`;
     }
 
     _renderCardMeta(item) {
-        const domain = this._getDomain(item.url || '');
+        const domain = this._getDomain(safeUrl(item.url));
         const category = (item.plugin_categories && item.plugin_categories.length) ? item.plugin_categories.join(', ') : '';
         let html = this._renderMetaBadge('fa-user', item.plugin_author);
         html += this._renderMetaBadge('fa-tags', category);
         html += this._renderMetaBadge('fa-thumbtack', item.plugin_pinned_version ? `${i18n.t('common.pinned') || 'Gepind'}: ${item.plugin_pinned_version}` : '');
         if (domain) {
-            html += `<a class="change-meta-badge change-meta-link" href="${this._escapeAttr(item.url)}" target="_blank" rel="noopener"><i class="fas fa-globe me-1"></i>${this._escapeText(domain)}</a>`;
+            html += `<a class="change-meta-badge change-meta-link" href="${escapeHtml(safeUrl(item.url))}" target="_blank" rel="noopener"><i class="fas fa-globe me-1"></i>${escapeHtml(domain)}</a>`;
         }
         return html;
     }
@@ -304,22 +295,22 @@ class ChangesPage {
         const timeStr = item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
         const title = item.plugin_title || 'Plugin';
         const action = item.action || 'update';
-        const owner = item.owner ? `<small class="change-plugin-owner ms-2"><i class="fas fa-server me-1"></i>${this._escapeText(item.owner)}</small>` : '';
+        const owner = item.owner ? `<small class="change-plugin-owner ms-2"><i class="fas fa-server me-1"></i>${escapeHtml(item.owner)}</small>` : '';
         const actionBadge = this._getChangeActionBadge(action);
         const delay = Math.min(idx * 70, 560);
 
         const bodyHtml = action === 'version_update'
             ? `<div class="change-versions-title"><i class="fas fa-level-up-alt text-success me-1"></i>${i18n.t('changes.versions_updated_label')}</div>${this._renderVersionDiff(item.old_version, item.new_version)}`
-            : `<div class="small change-details" title="${this._escapeAttr(item.details)}">${this._escapeText(item.details)}</div>`;
+            : `<div class="small change-details" title="${escapeHtml(item.details)}">${escapeHtml(item.details)}</div>`;
 
         return `
             <div class="col-md-6 col-lg-4">
-                <div class="card h-100 shadow-sm dark-glass-card change-card change-card-click change-card-${this._escapeAttr(action)}" data-change-idx="${idx}" style="animation-delay:${delay}ms" title="${this._escapeAttr(i18n.t('changes.click_for_details') || 'Klik voor details')}">
+                <div class="card h-100 shadow-sm dark-glass-card change-card change-card-click change-card-${escapeHtml(action)}" data-change-idx="${idx}" style="animation-delay:${delay}ms" title="${escapeHtml(i18n.t('changes.click_for_details') || 'Klik voor details')}">
                     <div class="card-header bg-transparent d-flex justify-content-between align-items-center border-bottom border-secondary">
                         <div class="d-flex align-items-center min-w-0 me-2">
                             ${this._renderCardIcon(item.plugin_icon, title)}
                             <div class="min-w-0">
-                                <h6 class="card-title change-plugin-title mb-0 text-truncate fw-bold">${this._escapeText(title)}</h6>
+                                <h6 class="card-title change-plugin-title mb-0 text-truncate fw-bold">${escapeHtml(title)}</h6>
                                 ${owner}
                             </div>
                         </div>
@@ -331,7 +322,7 @@ class ChangesPage {
                     </div>
                     <div class="card-footer bg-transparent d-flex justify-content-between align-items-center border-top border-secondary small">
                         <span class="change-plugin-owner"><i class="far fa-clock me-1 text-info"></i>${timeStr}</span>
-                        ${item.url ? `<a href="${item.url}" target="_blank" rel="noopener" class="text-info fw-bold text-decoration-none"><i class="fas fa-external-link-alt me-1"></i>${i18n.t('common.view') || 'Bekijk'}</a>` : ''}
+                        ${safeUrl(item.url) ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener" class="text-info fw-bold text-decoration-none"><i class="fas fa-external-link-alt me-1"></i>${i18n.t('common.view') || 'Bekijk'}</a>` : ''}
                     </div>
                 </div>
             </div>`;
@@ -347,9 +338,9 @@ class ChangesPage {
         document.getElementById('changeDetailMeta').innerHTML = this._renderCardMeta(item);
         document.getElementById('changeDetailDescription').textContent = item.plugin_description || '';
         document.getElementById('changeDetailDescription').style.display = item.plugin_description ? '' : 'none';
-        document.getElementById('changeDetailTime').innerHTML = `<i class="far fa-clock me-1 text-info"></i>${this._escapeText(item.date || '')} ${this._escapeText(item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}`;
+        document.getElementById('changeDetailTime').innerHTML = `<i class="far fa-clock me-1 text-info"></i>${escapeHtml(item.date || '')} ${escapeHtml(item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')}`;
         const link = document.getElementById('changeDetailLink');
-        if (item.url) {
+        if (safeUrl(item.url)) {
             link.href = item.url;
             link.style.display = '';
         } else {
@@ -376,9 +367,9 @@ class ChangesPage {
     _renderVersionLines(versions, addedSet, removedSet, fallbackHtml = '') {
         if (!versions.length) return fallbackHtml;
         return versions.map(v => {
-            if (addedSet && addedSet.has(v)) return `<div class="diff-line diff-line-added"><span class="diff-sign">+</span>${this._escapeText(v)}</div>`;
-            if (removedSet && removedSet.has(v)) return `<div class="diff-line diff-line-removed"><span class="diff-sign">&minus;</span>${this._escapeText(v)}</div>`;
-            return `<div class="diff-line diff-line-context">${this._escapeText(v)}</div>`;
+            if (addedSet && addedSet.has(v)) return `<div class="diff-line diff-line-added"><span class="diff-sign">+</span>${escapeHtml(v)}</div>`;
+            if (removedSet && removedSet.has(v)) return `<div class="diff-line diff-line-removed"><span class="diff-sign">&minus;</span>${escapeHtml(v)}</div>`;
+            return `<div class="diff-line diff-line-context">${escapeHtml(v)}</div>`;
         }).join('');
     }
 
@@ -389,8 +380,8 @@ class ChangesPage {
 
     _renderDetailPanels(item) {
         const action = item.action || 'update';
-        const oldEmpty = `<div class="diff-line diff-line-empty">${this._escapeText(i18n.t('changes.no_previous_state') || 'Geen eerdere staat bekend')}</div>`;
-        const newEmpty = `<div class="diff-line diff-line-empty">${this._escapeText(i18n.t('changes.no_new_state') || 'Niet meer aanwezig')}</div>`;
+        const oldEmpty = `<div class="diff-line diff-line-empty">${escapeHtml(i18n.t('changes.no_previous_state') || 'Geen eerdere staat bekend')}</div>`;
+        const newEmpty = `<div class="diff-line diff-line-empty">${escapeHtml(i18n.t('changes.no_new_state') || 'Niet meer aanwezig')}</div>`;
 
         if (action === 'version_update') {
             const { added, removed } = this._diffVersions(item.old_version, item.new_version);
@@ -400,12 +391,12 @@ class ChangesPage {
         }
 
         if (action === 'added') {
-            const newHtml = `<div class="diff-line diff-line-added"><span class="diff-sign">+</span>${this._escapeText(item.details || i18n.t('changes.plugin_added') || 'Plugin toegevoegd')}</div>`;
+            const newHtml = `<div class="diff-line diff-line-added"><span class="diff-sign">+</span>${escapeHtml(item.details || i18n.t('changes.plugin_added') || 'Plugin toegevoegd')}</div>`;
             return this._renderBeforeAfterPanels(oldEmpty, newHtml);
         }
 
         if (action === 'deleted') {
-            const oldHtml = `<div class="diff-line diff-line-removed"><span class="diff-sign">&minus;</span>${this._escapeText(item.details || i18n.t('changes.plugin_deleted') || 'Plugin verwijderd')}</div>`;
+            const oldHtml = `<div class="diff-line diff-line-removed"><span class="diff-sign">&minus;</span>${escapeHtml(item.details || i18n.t('changes.plugin_deleted') || 'Plugin verwijderd')}</div>`;
             return this._renderBeforeAfterPanels(oldHtml, newEmpty);
         }
 

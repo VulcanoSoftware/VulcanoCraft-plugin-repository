@@ -1,6 +1,7 @@
 import API from './api.js';
 import i18n from './i18n.js';
 import { showConfirmModal, showAlertModal } from './modals.js';
+import { escapeHtml, safeUrl } from './escape.js';
 
 class NotificationsPage {
     constructor() {
@@ -275,13 +276,13 @@ class NotificationsPage {
                             </div>
                             <div>
                                 <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
-                                    <h5 class="card-title text-light mb-0 fw-bold">${this.escapeHtml(n.plugin_title || 'Plugin Update')}</h5>
+                                    <h5 class="card-title text-light mb-0 fw-bold">${escapeHtml(n.plugin_title || 'Plugin Update')}</h5>
                                     ${isUnread ? `<span class="badge bg-warning text-dark">${i18n.t('notifications.unread') || 'Nieuw'}</span>` : ''}
                                 </div>
-                                <p class="card-text text-light opacity-90 mb-2">${this.escapeHtml(n.message || '')}</p>
+                                <p class="card-text text-light opacity-90 mb-2">${escapeHtml(n.message || '')}</p>
                                 <div class="d-flex align-items-center gap-3 text-muted small">
                                     <span><i class="far fa-clock me-1"></i>${dateStr}</span>
-                                    ${n.url ? `<a href="${this.escapeHtml(n.url)}" target="_blank" rel="noopener noreferrer" class="text-info text-decoration-none"><i class="fas fa-external-link-alt me-1"></i>${i18n.t('common.view_plugin') || 'Bekijk Plugin'}</a>` : ''}
+                                    ${safeUrl(n.url) ? `<a href="${escapeHtml(n.url)}" target="_blank" rel="noopener noreferrer" class="text-info text-decoration-none"><i class="fas fa-external-link-alt me-1"></i>${i18n.t('common.view_plugin') || 'Bekijk Plugin'}</a>` : ''}
                                 </div>
                             </div>
                         </div>
@@ -315,10 +316,6 @@ class NotificationsPage {
             console.error('Failed to clear notifications:', err);
             await showAlertModal(i18n.t('error.clear_notifications') || 'Fout bij het wissen van notificaties.', i18n.t('common.error') || 'Fout', 'fas fa-exclamation-triangle text-danger');
         }
-    }
-
-    escapeHtml(str) {
-        return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 }
 

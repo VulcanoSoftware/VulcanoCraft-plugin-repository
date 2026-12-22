@@ -1,6 +1,7 @@
 import API from './api.js';
 import UI from './ui.js';
 import i18n from './i18n.js';
+import { escapeHtml } from './escape.js';
 
 function ensureAlertModalExists() {
     let modalEl = document.getElementById('genericAlertModal');
@@ -59,6 +60,7 @@ function ensureConfirmModalExists() {
     return modalEl;
 }
 
+/** message is HTML: use escapeHtml for anything that is not our own text. */
 export function showAlertModal(message, title = null, iconClass = 'fas fa-info-circle text-primary') {
     return new Promise((resolve) => {
         const modalEl = ensureAlertModalExists();
@@ -231,15 +233,15 @@ function _renderPinModalVersionList(versionsListEl, versionsArray, state, manual
         html += `
             <div class="version-group-card mb-2 p-3 border rounded-3 bg-white shadow-sm ${isPluginActive ? 'active-group-card' : ''}">
                 <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                    <button type="button" class="version-item-btn border-0 rounded-3 p-2 mb-0 flex-grow-1 text-start d-flex align-items-center justify-content-between ${isPluginActive ? 'active' : ''}" data-version="${pVer}">
+                    <button type="button" class="version-item-btn border-0 rounded-3 p-2 mb-0 flex-grow-1 text-start d-flex align-items-center justify-content-between ${isPluginActive ? 'active' : ''}" data-version="${escapeHtml(pVer)}">
                         <div class="d-flex align-items-center gap-2">
                             <i class="fas fa-tag ${isPluginActive ? 'text-white' : 'text-primary'}"></i>
-                            <span class="fw-bold fs-6">${pVer}</span>
+                            <span class="fw-bold fs-6">${escapeHtml(pVer)}</span>
                         </div>
                         ${isPluginActive ? `<span class="badge bg-white text-primary fw-bold ms-2"><i class="fas fa-check me-1"></i>${i18n.t('modal.selected')}</span>` : `<span class="text-muted small">${i18n.t('common.pin_version')}</span>`}
                     </button>
                     ${group.gameVersions.length > 0 ? `
-                        <button type="button" class="btn btn-sm btn-outline-secondary toggle-game-versions-btn text-nowrap rounded-pill px-3 ms-auto" data-pver="${pVer}">
+                        <button type="button" class="btn btn-sm btn-outline-secondary toggle-game-versions-btn text-nowrap rounded-pill px-3 ms-auto" data-pver="${escapeHtml(pVer)}">
                             <i class="fas fa-gamepad me-1 text-info"></i><span>${i18n.t('modal.show_game_versions')} (${group.gameVersions.length})</span>
                             <i class="fas fa-chevron-${isExpanded ? 'up' : 'down'} ms-1 small"></i>
                         </button>
@@ -255,8 +257,8 @@ function _renderPinModalVersionList(versionsListEl, versionsArray, state, manual
                             ${group.gameVersions.map(gv => {
                                 const fullVer = `${pVer} (${gv})`;
                                 const isGvActive = (state.selectedVersion === fullVer);
-                                return `<button type="button" class="btn btn-sm ${isGvActive ? 'btn-primary shadow-sm fw-bold' : 'btn-outline-dark'} version-badge-pill" data-fullversion="${fullVer}">
-                                    <i class="fas fa-gamepad me-1 small"></i>${gv}
+                                return `<button type="button" class="btn btn-sm ${isGvActive ? 'btn-primary shadow-sm fw-bold' : 'btn-outline-dark'} version-badge-pill" data-fullversion="${escapeHtml(fullVer)}">
+                                    <i class="fas fa-gamepad me-1 small"></i>${escapeHtml(gv)}
                                 </button>`;
                             }).join('')}
                         </div>
@@ -344,10 +346,10 @@ export function showPinVersionModal(plugin, category = '') {
                     actionResult = { action: 'save', version: finalVersion };
                     modal.hide();
                 } else {
-                    showAlertModal(res.error || i18n.t('common.error'), i18n.t('common.error'));
+                    showAlertModal(escapeHtml(res.error || i18n.t('common.error')), i18n.t('common.error'));
                 }
             } catch (err) {
-                showAlertModal(err.message, i18n.t('common.error'));
+                showAlertModal(escapeHtml(err.message), i18n.t('common.error'));
             }
         };
 
@@ -358,10 +360,10 @@ export function showPinVersionModal(plugin, category = '') {
                     actionResult = { action: 'unpin', version: null };
                     modal.hide();
                 } else {
-                    showAlertModal(res.error || i18n.t('common.error'), i18n.t('common.error'));
+                    showAlertModal(escapeHtml(res.error || i18n.t('common.error')), i18n.t('common.error'));
                 }
             } catch (err) {
-                showAlertModal(err.message, i18n.t('common.error'));
+                showAlertModal(escapeHtml(err.message), i18n.t('common.error'));
             }
         };
 
@@ -379,6 +381,7 @@ export function showPinVersionModal(plugin, category = '') {
     });
 }
 
+/** message is HTML: use escapeHtml for anything that is not our own text. */
 export function showConfirmModal({ title = null, message, confirmText = null, confirmClass = 'btn-danger', iconClass = 'fas fa-question-circle text-warning' }) {
     return new Promise((resolve) => {
         const modalEl = ensureConfirmModalExists();
@@ -670,10 +673,12 @@ class Modals {
             const realIndex = this.bulkPerPage === 0 ? pageIdx : startIndex + pageIdx;
             if (item.status === 'success') {
                 const plugin = item.plugin;
-                const versionsStr = plugin.versions ? plugin.versions.split(' ').slice(0, 3).join(', ') : i18n.t('common.no_versions');
-                const firstLetter = (plugin.title || 'P')[0].toUpperCase();
+                const versionsStr = escapeHtml(plugin.versions ? plugin.versions.split(' ').slice(0, 3).join(', ') : i18n.t('common.no_versions'));
+                const title = escapeHtml(plugin.title || i18n.t('common.no_title'));
+                const description = escapeHtml(plugin.description || i18n.t('common.no_description'));
+                const firstLetter = escapeHtml((plugin.title || 'P')[0].toUpperCase());
                 const iconHtml = plugin.icon
-                    ? `<img src="${plugin.icon}" class="bulk-preview-icon flex-shrink-0 me-2" alt="icon" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="bulk-preview-icon-letter flex-shrink-0 me-2" style="display:none;">${firstLetter}</div>`
+                    ? `<img src="${escapeHtml(plugin.icon)}" class="bulk-preview-icon flex-shrink-0 me-2" alt="icon" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="bulk-preview-icon-letter flex-shrink-0 me-2" style="display:none;">${firstLetter}</div>`
                     : `<div class="bulk-preview-icon-letter flex-shrink-0 me-2">${firstLetter}</div>`;
 
                 html += `
@@ -685,15 +690,15 @@ class Modals {
                             ${iconHtml}
                             <div class="flex-grow-1 min-w-0">
                                 <div class="d-flex justify-content-between align-items-center gap-2 min-w-0">
-                                    <h6 class="mb-0 text-truncate min-w-0" title="${plugin.title || i18n.t('common.no_title')}">${plugin.title || i18n.t('common.no_title')}</h6>
-                                    <small class="text-muted text-nowrap flex-shrink-0">${plugin.author || i18n.t('common.unknown')}</small>
+                                    <h6 class="mb-0 text-truncate min-w-0" title="${title}">${title}</h6>
+                                    <small class="text-muted text-nowrap flex-shrink-0">${escapeHtml(plugin.author || i18n.t('common.unknown'))}</small>
                                 </div>
-                                <div class="small text-muted text-truncate min-w-0" title="${plugin.description || i18n.t('common.no_description')}">${plugin.description || i18n.t('common.no_description')}</div>
+                                <div class="small text-muted text-truncate min-w-0" title="${description}">${description}</div>
                                 <div class="small mt-1 d-flex flex-wrap align-items-center gap-1 min-w-0">
-                                    ${(item.targetCategories || []).map(c => `<span class="badge bg-primary text-truncate flex-shrink-0"><i class="fas fa-folder me-1"></i>${c}</span>`).join('')}
+                                    ${(item.targetCategories || []).map(c => `<span class="badge bg-primary text-truncate flex-shrink-0"><i class="fas fa-folder me-1"></i>${escapeHtml(c)}</span>`).join('')}
                                     <span class="badge bg-info text-dark flex-shrink-0">v: ${versionsStr}</span>
-                                    ${item.pinnedVersion ? `<span class="badge bg-warning text-dark flex-shrink-0"><i class="fas fa-thumbtack me-1"></i>${item.pinnedVersion}</span>` : ''}
-                                    <span class="badge bg-secondary text-truncate mw-100" title="${item.url}">${item.url}</span>
+                                    ${item.pinnedVersion ? `<span class="badge bg-warning text-dark flex-shrink-0"><i class="fas fa-thumbtack me-1"></i>${escapeHtml(item.pinnedVersion)}</span>` : ''}
+                                    <span class="badge bg-secondary text-truncate mw-100" title="${escapeHtml(item.url)}">${escapeHtml(item.url)}</span>
                                 </div>
                             </div>
                         </div>
@@ -707,8 +712,8 @@ class Modals {
                             </div>
                             <div class="flex-grow-1 min-w-0">
                                 <h6 class="mb-0 text-danger"><i class="fas fa-exclamation-circle me-1"></i> ${i18n.t('modal.fetch_error')}</h6>
-                                <div class="small text-muted text-truncate min-w-0" title="${item.url}">${item.url}</div>
-                                <div class="small text-danger text-truncate min-w-0" title="${item.error}">${item.error}</div>
+                                <div class="small text-muted text-truncate min-w-0" title="${escapeHtml(item.url)}">${escapeHtml(item.url)}</div>
+                                <div class="small text-danger text-truncate min-w-0" title="${escapeHtml(item.error)}">${escapeHtml(item.error)}</div>
                             </div>
                         </div>
                     </div>`;
@@ -987,7 +992,7 @@ class Modals {
     showDeleteModal(url, title, categoryContext = '') {
         const questionEl = document.getElementById('deleteConfirmModalQuestion');
         if (questionEl) {
-            questionEl.innerHTML = i18n.t('modal.delete_confirm_question', { title });
+            questionEl.innerHTML = i18n.t('modal.delete_confirm_question', { title: escapeHtml(title) });
         }
         this.currentDeleteUrl = url;
         this.currentDeleteCategory = categoryContext;
@@ -1009,7 +1014,7 @@ class Modals {
             }
             authors = Array.from(new Set(authors));
             if (authors.length > 0) {
-                authorsHtml = authors.map(a => `<span class="author-badge">${a}</span>`).join('');
+                authorsHtml = authors.map(a => `<span class="author-badge">${escapeHtml(a)}</span>`).join('');
             }
         }
         document.getElementById('previewAuthor').innerHTML = authorsHtml;
@@ -1017,7 +1022,7 @@ class Modals {
 
         const versionsContainer = document.getElementById('previewVersions');
         versionsContainer.innerHTML = (plugin.versions)
-            ? plugin.versions.split(' ').map((v, i) => `<span class="version-badge" style="animation-delay: ${i*100}ms">${v}</span>`).join('')
+            ? plugin.versions.split(' ').map((v, i) => `<span class="version-badge" style="animation-delay: ${i*100}ms">${escapeHtml(v)}</span>`).join('')
             : `<span class="badge bg-secondary">${i18n.t('common.no_versions')}</span>`;
     }
 

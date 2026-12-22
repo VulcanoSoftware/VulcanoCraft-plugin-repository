@@ -1,4 +1,5 @@
 import i18n from './i18n.js';
+import { escapeHtml, safeUrl } from './escape.js';
 
 class UI {
     constructor() {
@@ -123,9 +124,9 @@ class UI {
     }
 
     _renderPluginIcon(iconUrl, titleText) {
-        const firstLetter = (titleText || 'P')[0].toUpperCase();
+        const firstLetter = escapeHtml((titleText || 'P')[0].toUpperCase());
         return iconUrl
-            ? `<img src="${iconUrl}" alt="${titleText} icon" class="plugin-icon me-3" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="plugin-icon-letter me-3" style="display:none;">${firstLetter}</div>`
+            ? `<img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(titleText)} icon" class="plugin-icon me-3" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div class="plugin-icon-letter me-3" style="display:none;">${firstLetter}</div>`
             : `<div class="plugin-icon-letter me-3">${firstLetter}</div>`;
     }
 
@@ -134,11 +135,11 @@ class UI {
         let updateWarningBadgeHtml = '';
 
         if (plugin.pinned_version) {
-            pinnedBadgeHtml = `<span class="pinned-badge" title="${i18n.t('common.pinned')}"><i class="fas fa-thumbtack"></i> ${i18n.t('common.pinned')}: ${plugin.pinned_version}</span>`;
+            pinnedBadgeHtml = `<span class="pinned-badge" title="${i18n.t('common.pinned')}"><i class="fas fa-thumbtack"></i> ${i18n.t('common.pinned')}: ${escapeHtml(plugin.pinned_version)}</span>`;
 
             const latestVersion = this._getLatestVersion(plugin.versions || '');
             if (latestVersion && this._isUpdateAvailable(latestVersion, plugin.pinned_version)) {
-                updateWarningBadgeHtml = `<span class="update-available-badge update-badge-click" data-url="${plugin.url || ''}" data-pinned="${plugin.pinned_version}" data-latest="${latestVersion}" title="${i18n.t('common.update_available')}"><i class="fas fa-arrow-alt-circle-up me-1"></i>${i18n.t('common.update_available')}</span>`;
+                updateWarningBadgeHtml = `<span class="update-available-badge update-badge-click" data-url="${escapeHtml(plugin.url)}" data-pinned="${escapeHtml(plugin.pinned_version)}" data-latest="${escapeHtml(latestVersion)}" title="${i18n.t('common.update_available')}"><i class="fas fa-arrow-alt-circle-up me-1"></i>${i18n.t('common.update_available')}</span>`;
             }
         }
         return { pinnedBadgeHtml, updateWarningBadgeHtml };
@@ -148,15 +149,15 @@ class UI {
         if (!canPin) return '';
         const pinBtnLabel = pinnedVersion ? i18n.t('common.change_pinned_version') : i18n.t('common.pin_version');
         const isPinnedClass = pinnedVersion ? 'is-pinned' : '';
-        return `<button class="btn-pin ${isPinnedClass} pin-version-btn" data-url="${pluginUrl || ''}" data-category="${categoryContext || ''}" title="${pinBtnLabel}">
+        return `<button class="btn-pin ${isPinnedClass} pin-version-btn" data-url="${escapeHtml(pluginUrl)}" data-category="${escapeHtml(categoryContext)}" title="${pinBtnLabel}">
                 <i class="fas fa-thumbtack"></i><span>${pinBtnLabel}</span>
                </button>`;
     }
 
     _renderCategoryBadge(plugin, activeCategory) {
         if (activeCategory || !plugin._categoryContext) return '';
-        const name = plugin._categoryContext;
-        const icon = (this.categoryIcons && this.categoryIcons.get(name)) || 'images/server-icon.png';
+        const icon = escapeHtml((this.categoryIcons && this.categoryIcons.get(plugin._categoryContext)) || 'images/server-icon.png');
+        const name = escapeHtml(plugin._categoryContext);
         return `<span class="category-badge" title="${i18n.t('counter.category')}: ${name}">
                     <img src="${icon}" alt="" class="category-badge-icon" onerror="this.style.display='none'">
                     <span class="category-badge-text">${name}</span>
@@ -168,8 +169,8 @@ class UI {
         const formattedVersions = this._formatVersions(plugin.versions || '');
         const formattedLoaders = this._formatLoaders(plugin.loaders);
         const formattedAuthors = this._formatAuthors(plugin.author);
-        const domain = this._getDomainFromUrl(plugin.url || '');
-        const ownerInfo = plugin.owner ? `<small class="text-muted ms-2">${i18n.t('common.by')} ${plugin.owner}</small>` : '';
+        const domain = escapeHtml(this._getDomainFromUrl(plugin.url || ''));
+        const ownerInfo = plugin.owner ? `<small class="text-muted ms-2">${i18n.t('common.by')} ${escapeHtml(plugin.owner)}</small>` : '';
         const canDelete = logged_in && (role === 'admin' || role === 'co-admin' || plugin.owner === currentUser);
         const canPin = logged_in && (role === 'admin' || role === 'co-admin' || plugin.owner === currentUser);
         const titleText = plugin.title || i18n.t('common.no_title');
@@ -185,7 +186,7 @@ class UI {
                         <div class="d-flex align-items-center">
                             ${iconHtml}
                             <div>
-                                <h5 class="card-title mb-0">${titleText}${ownerInfo}</h5>
+                                <h5 class="card-title mb-0">${escapeHtml(titleText)}${ownerInfo}</h5>
                             </div>
                         </div>
                         <div class="d-flex align-items-center flex-wrap gap-1">
@@ -195,14 +196,14 @@ class UI {
                             ${updateWarningBadgeHtml}
                             ${pinBtnHtml}
                             ${canDelete ? `
-                                <button class="btn btn-delete ms-2 delete-btn" data-url="${plugin.url}" data-title="${plugin.title}" data-category-context="${plugin._categoryContext || ''}">
+                                <button class="btn btn-delete ms-2 delete-btn" data-url="${escapeHtml(plugin.url)}" data-title="${escapeHtml(plugin.title)}" data-category-context="${escapeHtml(plugin._categoryContext)}">
                                     <img src="images/delete-icon.png" class="btn-icon" alt="${i18n.t('common.delete')}">
                                 </button>` : ''
                             }
                         </div>
                     </div>
                     <div class="card-body">
-                        <p class="card-text description">${plugin.description || i18n.t('common.no_description')}</p>
+                        <p class="card-text description">${escapeHtml(plugin.description || i18n.t('common.no_description'))}</p>
                         <div class="row mb-3">
                             <div class="col-12">
                                 <div class="plugin-info d-flex align-items-center flex-wrap gap-2">
@@ -224,14 +225,14 @@ class UI {
                     </div>
                     <div class="card-footer bg-transparent">
                         <div class="d-flex justify-content-between align-items-center">
-                            <a href="${plugin.url || '#'}" class="btn btn-primary" target="_blank">
+                            <a href="${escapeHtml(safeUrl(plugin.url) || '#')}" class="btn btn-primary" target="_blank" rel="noopener noreferrer">
                                 <img src="images/external-link-icon.png" class="btn-icon" alt="Externe link">
                                 ${i18n.t('common.view_plugin')}
                             </a>
                             <div class="url-container">
-                                <small class="text-muted plugin-url" title="${plugin.url || ''}">
+                                <small class="text-muted plugin-url" title="${escapeHtml(plugin.url)}">
                                     <img src="images/link-icon.png" class="footer-icon" alt="URL">
-                                    ${this._truncateUrl(plugin.url || '')}
+                                    ${escapeHtml(this._truncateUrl(plugin.url || ''))}
                                 </small>
                             </div>
                         </div>
@@ -263,19 +264,19 @@ class UI {
             return `<span class="author-badge" data-i18n="common.unknown">Onbekend</span>`;
         }
 
-        return authors.map(a => `<span class="author-badge">${a}</span>`).join('');
+        return authors.map(a => `<span class="author-badge">${escapeHtml(a)}</span>`).join('');
     }
 
     _formatVersions(versionsString) {
         if (!versionsString) return `<span class="badge bg-secondary">${i18n.t('common.no_versions')}</span>`;
         const versions = versionsString.split(' ').filter(v => v);
         if (versions.length === 0) return `<span class="badge bg-secondary">${i18n.t('common.no_versions')}</span>`;
-        return versions.map((version, i) => `<span class="version-badge" style="animation-delay: ${i * 100}ms">${version}</span>`).join('');
+        return versions.map((version, i) => `<span class="version-badge" style="animation-delay: ${i * 100}ms">${escapeHtml(version)}</span>`).join('');
     }
 
     _formatLoaders(loaders) {
         if (!loaders || loaders.length === 0) return `<span class="badge bg-secondary">${i18n.t('common.no_loaders')}</span>`;
-        return loaders.map(loader => `<span class="loader-badge">${loader}</span>`).join('');
+        return loaders.map(loader => `<span class="loader-badge">${escapeHtml(loader)}</span>`).join('');
     }
 
     _getDomainFromUrl(url) {
@@ -339,11 +340,12 @@ class UI {
         if (!isSame) {
             this.loaderFilters.innerHTML = '';
             sortedLoaders.forEach(loader => {
+                const safeLoader = escapeHtml(loader);
                 const div = document.createElement('div');
                 div.className = 'form-check form-check-inline';
                 div.innerHTML = `
-                    <input class="form-check-input loader-filter" id="loader-${loader}" type="checkbox" value="${loader}" checked>
-                    <label class="form-check-label" for="loader-${loader}">${loader}</label>
+                    <input class="form-check-input loader-filter" id="loader-${safeLoader}" type="checkbox" value="${safeLoader}" checked>
+                    <label class="form-check-label" for="loader-${safeLoader}">${safeLoader}</label>
                 `;
                 this.loaderFilters.appendChild(div);
             });
@@ -606,7 +608,7 @@ class UI {
                                 <i class="fas fa-folder"></i>
                             </div>
                             <div class="text-start min-w-0">
-                                <div class="counter-label text-truncate" title="${activeCategory}">${activeCategory}</div>
+                                <div class="counter-label text-truncate" title="${escapeHtml(activeCategory)}">${escapeHtml(activeCategory)}</div>
                                 <div class="counter-value">${catCount} <span>${pluginWord(catCount)}</span></div>
                             </div>
                         </div>
@@ -693,10 +695,10 @@ class UI {
                     return `
                         <div class="p-2 mb-2 rounded border border-secondary" style="background: rgba(255,255,255,0.05);">
                             <div class="d-flex justify-content-between align-items-center mb-1">
-                                <strong class="text-info text-truncate me-1">${n.plugin_title || 'Plugin Update'}</strong>
+                                <strong class="text-info text-truncate me-1">${escapeHtml(n.plugin_title || 'Plugin Update')}</strong>
                                 <small class="text-muted flex-shrink-0" style="font-size: 0.75rem;">${timeStr}</small>
                             </div>
-                            <div class="text-light small">${n.message || ''}</div>
+                            <div class="text-light small">${escapeHtml(n.message)}</div>
                         </div>
                     `;
                 }).join('');
@@ -708,7 +710,7 @@ class UI {
         const successAlert = document.createElement("div");
         successAlert.className = "alert alert-success alert-dismissible fade show";
         successAlert.innerHTML = `
-            <img src="images/success-icon.png" class="btn-icon" alt="Succes"> ${message}
+            <img src="images/success-icon.png" class="btn-icon" alt="Succes"> ${escapeHtml(message)}
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         `;
         document.querySelector(".container-fluid").prepend(successAlert);

@@ -1,18 +1,8 @@
 import ApiAdmin from './api-admin.js';
 import { showAlertModal, showConfirmModal } from './modals.js';
+import { escapeHtml, safeUrl } from './escape.js';
 import i18n from './i18n.js';
 import appearance from './appearance.js';
-
-function escapeHtml(value) {
-    return String(value)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, '&#39;')
-        // The browser would turn it into a newline, and the name no longer matches.
-        .replace(/\r/g, '&#13;');
-}
 
 // Option values in the filter lists: "=name" for a real value, so that no name
 // can ever be mistaken for the "none" option.
@@ -21,11 +11,6 @@ const PLATFORM_NAMES = {
     hangar: 'Hangar', spigot: 'Spigot', modrinth: 'Modrinth', curseforge: 'CurseForge',
     bukkitdev: 'BukkitDev', github: 'GitHub', planetminecraft: 'PlanetMinecraft'
 };
-
-/** Only web links; plugin data must not be able to put a javascript: link here. */
-function safeUrl(value) {
-    return /^https?:\/\//i.test(String(value || '')) ? String(value) : '';
-}
 
 class AdminPage {
     constructor() {
@@ -353,7 +338,7 @@ class AdminPage {
         if (this.accessDenied) {
             const msgEl = document.getElementById('accessDeniedMsg');
             if (msgEl) {
-                msgEl.innerHTML = i18n.t('admin.no_rights_msg', { username: username || i18n.t('admin.role_user') });
+                msgEl.innerHTML = i18n.t('admin.no_rights_msg', { username: escapeHtml(username || i18n.t('admin.role_user')) });
             }
             this.accessDenied.style.display = 'block';
         }
@@ -560,11 +545,11 @@ class AdminPage {
                 return;
             }
             const versionLine = commitInfo && commitInfo.short
-                ? `<div class="alert alert-secondary mt-3 mb-0"><strong>${i18n.t('admin.backup_version_from')}</strong>: <code>${commitInfo.short}</code> - ${commitInfo.message || ''}</div>`
+                ? `<div class="alert alert-secondary mt-3 mb-0"><strong>${i18n.t('admin.backup_version_from')}</strong>: <code>${escapeHtml(commitInfo.short)}</code> - ${escapeHtml(commitInfo.message)}</div>`
                 : '';
             if (this.backupVersionModalBody) {
                 this.backupVersionModalBody.innerHTML = `
-                    <p class="mb-2">${i18n.t('admin.backup_restore_question', { file: fileName })}</p>
+                    <p class="mb-2">${i18n.t('admin.backup_restore_question', { file: escapeHtml(fileName) })}</p>
                     ${versionLine}`;
             }
 
