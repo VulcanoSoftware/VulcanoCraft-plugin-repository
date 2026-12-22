@@ -84,6 +84,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const EXAMPLE_FLASK_KEY = 'a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890';
   // Published keys (this page's example and .env.example): never export them.
   const PUBLIC_FLASK_KEYS = new Set([EXAMPLE_FLASK_KEY, 'change-me-strong-flask-secret-key']);
+  // A key is written unquoted, so it must read back unchanged: no spaces,
+  // quotes, #, $, backslashes or backticks (Compose would cut or expand it).
+  function usableFlaskKey(value) {
+    const key = String(value || '').trim();
+    return /^[A-Za-z0-9!%&()*+,\-.\/:;<=>?@\[\]^_{|}~]+$/.test(key) && !PUBLIC_FLASK_KEYS.has(key);
+  }
 
   function generateHexSecret(length = 64) {
     const chars = '0123456789abcdef';
@@ -199,8 +205,8 @@ document.addEventListener('DOMContentLoaded', () => {
     applyMongoCredentials(parsedKV);
     applyServerAndApiCredentials(parsedKV);
     applyBackupSettings(parsedKV);
-    // Never carry the public example key from an imported .env into a download.
-    if (PUBLIC_FLASK_KEYS.has(elements.flaskSecretKey.value.trim())) {
+    // Never carry a published key, or one Compose would read differently, into a download.
+    if (!usableFlaskKey(elements.flaskSecretKey.value)) {
       elements.flaskSecretKey.value = defaultFlaskKey;
     }
     updateCustomVarsBadge();
@@ -510,7 +516,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pass = elements.mongoPassword.value.trim() || 'change-me-strong-mongo-password';
     const dbName = elements.mongoDbName.value.trim() || 'vulcanocraft';
     const typedFlaskKey = elements.flaskSecretKey.value.trim();
-    const flaskKey = typedFlaskKey && !PUBLIC_FLASK_KEYS.has(typedFlaskKey) ? typedFlaskKey : defaultFlaskKey;
+    const flaskKey = usableFlaskKey(typedFlaskKey) ? typedFlaskKey : defaultFlaskKey;
     const adminPass = elements.adminDefaultPassword.value.trim() || 'change-me-strong-admin-password';
     const cfKey = elements.curseforgeApiKey.value.trim();
     const ghToken = elements.githubToken.value.trim();
@@ -695,7 +701,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // The page ships with a public example key; replace it with a random one
   // so a downloaded .env never signs sessions with a key everyone knows.
-  if (!elements.flaskSecretKey.value.trim() || PUBLIC_FLASK_KEYS.has(elements.flaskSecretKey.value.trim())) {
+  if (!usableFlaskKey(elements.flaskSecretKey.value)) {
     elements.flaskSecretKey.value = defaultFlaskKey;
   }
 
