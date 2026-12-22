@@ -147,26 +147,50 @@ document.addEventListener('DOMContentLoaded', () => {
     const customKV = {};
     const customRaw = {};
     const interpolated = new Set();
+    const unclosed = new Set();
 
-    lines.forEach(line => {
-      let trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) return;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
 
       const eqIdx = trimmed.indexOf('=');
-      if (eqIdx === -1) return;
+      if (eqIdx === -1) continue;
 
       const key = trimmed.substring(0, eqIdx).trim();
       let val = trimmed.substring(eqIdx + 1).trim();
+      // Compose lets a quoted value span lines: join them up to its closing
+      // quote. One that never closes is reported instead of cut short.
+      let quoted = readQuoted(val);
+      if (quoted === null && (val[0] === '"' || val[0] === "'")) {
+        let j = i + 1;
+        let joined = val;
+        while (quoted === null && j < lines.length) {
+          joined += '\n' + lines[j];
+          quoted = readQuoted(joined);
+          j++;
+        }
+        if (quoted === null) {
+          unclosed.add(key);
+          delete parsedKV[key];
+          delete customKV[key];
+          delete customRaw[key];
+          break;
+        }
+        val = joined;
+        i = j - 1;
+      }
       const rawVal = val;
+      unclosed.delete(key);
 
       // Read the value as Compose does: a quoted value ends at its first
       // unescaped closing quote; in an unquoted value, " #" starts a comment.
-      const quoted = readQuoted(val);
       val = quoted !== null ? quoted : val.replace(/\s+#.*$/, '');
       // Outside single quotes Compose reads $$ as $ and $NAME or ${NAME} as
-      // a variable reference, which a plain form value cannot express.
+      // a variable reference, which a plain form value cannot express. A
+      // later assignment of the same key replaces the earlier verdict.
+      interpolated.delete(key);
       if (rawVal[0] !== "'") {
-        if (val.replace(/\$\$/g, '').includes('$')) interpolated.add(key);
+        if (/\$(\{|[A-Za-z_])/.test(val.replace(/\$\$/g, ''))) interpolated.add(key);
         val = val.replace(/\$\$/g, '$');
       }
 
@@ -175,9 +199,9 @@ document.addEventListener('DOMContentLoaded', () => {
         customKV[key] = val;
         customRaw[key] = rawVal;
       }
-    });
+    }
 
-    return { parsedKV, customKV, customRaw, interpolated };
+    return { parsedKV, customKV, customRaw, interpolated, unclosed };
   }
 
   function applyMongoCredentials(parsedKV, skipped) {
@@ -240,12 +264,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function applyEnvToForm(fileName, parsedKV, customKV, customRaw, interpolated = new Set()) {
+  function applyEnvToForm(fileName, parsedKV, customKV, customRaw, interpolated = new Set(), unclosed = new Set()) {
     // Form fields hold one literal line, so a standard value with a line break
     // or a variable reference cannot be kept as it is: skip it rather than
     // change it silently.
     const rejected = Object.keys(parsedKV).filter(k => standardKeys.has(k)
       && (/[\r\n]/.test(parsedKV[k]) || interpolated.has(k)));
+    unclosed.forEach(k => rejected.push(k));
     // A skipped credential also clears its field, so an earlier value never
     // ends up next to the imported ones.
     const fieldFor = {
@@ -256,6 +281,12 @@ document.addEventListener('DOMContentLoaded', () => {
     rejected.forEach(k => {
       delete parsedKV[k];
       if (fieldFor[k]) fieldFor[k].value = '';
+      // A skipped URI takes its credentials with it, unless the file sets
+      // them explicitly.
+      if (k === 'MONGO_URI') {
+        if (!parsedKV['MONGO_ROOT_USERNAME']) elements.mongoUser.value = '';
+        if (!parsedKV['MONGO_ROOT_PASSWORD']) elements.mongoPassword.value = '';
+      }
     });
     customEnvVars = { ...customKV };
     customEnvRaw = { ...customRaw };
@@ -288,10 +319,10 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.onload = (e) => {
       try {
         const text = e.target.result;
-        const { parsedKV, customKV, customRaw, interpolated } = parseEnvContent(text);
-        const rejected = applyEnvToForm(file.name, parsedKV, customKV, customRaw, interpolated);
+        const { parsedKV, customKV, customRaw, interpolated, unclosed } = parseEnvContent(text);
+        const rejected = applyEnvToForm(file.name, parsedKV, customKV, customRaw, interpolated, unclosed);
         if (rejected.length) {
-          showToast(`Loaded ${file.name}, but skipped ${rejected.join(', ')}: the value contains a line break, a $ variable reference or (in MONGO_URI) invalid percent-encoding, which these fields cannot hold. Enter it again in the form.`, false);
+          showToast(`Loaded ${file.name}, but skipped ${rejected.join(', ')}: the value contains a line break, a $ variable reference, an unclosed quote or (in MONGO_URI) invalid percent-encoding, which these fields cannot hold. Enter it again in the form.`, false);
         } else {
           showToast(`Successfully loaded configuration from ${file.name}!`);
         }
