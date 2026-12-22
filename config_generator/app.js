@@ -141,6 +141,18 @@ document.addEventListener('DOMContentLoaded', () => {
     return null;
   }
 
+  // True when a continuation line holds the closing quote, read with the
+  // escapes readQuoted uses. A backslash at a line end never escapes across
+  // the line break, so each line can be checked on its own.
+  function hasClosingQuote(line, quote) {
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === quote) return true;
+      if (line[i] === '\\' && i + 1 < line.length
+        && (line[i + 1] === quote || (quote === '"' && line[i + 1] === '\\'))) i++;
+    }
+    return false;
+  }
+
   function parseEnvContent(text) {
     const lines = text.split(/\r?\n/);
     const parsedKV = {};
@@ -162,12 +174,15 @@ document.addEventListener('DOMContentLoaded', () => {
       // quote. One that never closes is reported instead of cut short.
       let quoted = readQuoted(val);
       if (quoted === null && (val[0] === '"' || val[0] === "'")) {
+        // Start from the untrimmed line, so spaces inside the open quote stay.
+        const parts = [lines[i].substring(lines[i].indexOf('=') + 1).trimStart()];
         let j = i + 1;
-        let joined = val;
-        while (quoted === null && j < lines.length) {
-          joined += '\n' + lines[j];
+        while (j < lines.length && !hasClosingQuote(lines[j], val[0])) parts.push(lines[j++]);
+        if (j < lines.length) {
+          parts.push(lines[j++]);
+          const joined = parts.join('\n');
           quoted = readQuoted(joined);
-          j++;
+          val = joined.replace(/\s+$/, '');
         }
         if (quoted === null) {
           unclosed.add(key);
@@ -176,7 +191,6 @@ document.addEventListener('DOMContentLoaded', () => {
           delete customRaw[key];
           break;
         }
-        val = joined;
         i = j - 1;
       }
       const rawVal = val;
@@ -678,7 +692,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const hostPort = validHostPort(elements.appPort.value) || '8000';
       envContent += `# VulcanoCraft PR preview (added by the PR #${previewContext.pr} preview generator)\n` +
         `# Own Compose project: never touches the containers of another install.\n` +
-        `COMPOSE_PROJECT_NAME=${projectName}\n` +
+        `COMPOSE_PROJECT_NAME=${envValue(projectName)}\n` +
         `# Host port (the Application port above); pick another one if 8000 is already used.\n` +
         `VULCANOCRAFT_PORT=${hostPort}\n` +
         `# Kept here so later docker compose commands in this folder keep the preview image.\n` +
