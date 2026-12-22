@@ -69,7 +69,7 @@ jobs:
 
           To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (pulled in the last step).
 
-          > ⚠️ Use a new, empty folder (or one from an earlier preview test), **not** the folder of a running installation, and a **freshly generated** `.env` (do not import your live `.env`: its database settings and secret key would give this PR's code access to your live data). The generated `.env` gives the preview its own Compose project (`COMPOSE_PROJECT_NAME`), keeps the preview image for later `docker compose` commands, and has `VULCANOCRAFT_PORT` (the generator's *Application port*) to pick another port if 8000 is in use. Open the preview in a private window or another browser profile: browsers share `localhost` cookies across ports, so a normal window would send your live login cookie to this PR's code. The commands below run Compose without the variables exported in your shell, which would otherwise take precedence over `.env`.
+          > ⚠️ Use a new, empty folder (or one from an earlier preview test), **not** the folder of a running installation, and a **freshly generated** `.env` (do not import your live `.env`: its database settings and secret key would give this PR's code access to your live data). The generated `.env` gives the preview its own Compose project (`COMPOSE_PROJECT_NAME`), keeps the preview image for later `docker compose` commands, and has `VULCANOCRAFT_PORT` (the generator's *Application port*) to pick another port if 8000 is in use. Open the preview in a private window or another browser profile: browsers share `localhost` cookies across ports, so a normal window would send your live login cookie to this PR's code. The commands below run Compose without the app and Compose variables exported in your shell, which would otherwise take precedence over `.env`; Docker settings such as `DOCKER_HOST` or `DOCKER_CONTEXT` are kept.
 
           **`docker-compose.yml`** — skip if this test folder already has one. Otherwise grab it from this PR's branch:
 
@@ -84,7 +84,7 @@ jobs:
           Linux/macOS (bash):
 
           ```bash
-          env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ sh -c 'docker compose pull app cron && docker compose up -d'
+          ( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1); export VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__; docker compose pull app cron && docker compose up -d )
           ```
 
           Windows (PowerShell):
@@ -98,7 +98,7 @@ jobs:
           Then open **http://localhost:8000** (or the port in `VULCANOCRAFT_PORT`) in a private window. One-time admin account, again without your shell's variables:
 
           ```bash
-          env -i PATH="$PATH" HOME="$HOME" ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} docker compose exec app python create_admin.py
+          ( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1); docker compose exec app python create_admin.py )
           ```
 
           ```powershell

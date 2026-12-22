@@ -127,8 +127,14 @@ document.addEventListener('DOMContentLoaded', () => {
       let val = trimmed.substring(eqIdx + 1).trim();
       const rawVal = val;
 
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.substring(1, val.length - 1);
+      // Read the value as Compose does: a quoted value ends at its closing
+      // quote; in an unquoted value, " #" starts a comment.
+      const quote = val[0];
+      const close = (quote === '"' || quote === "'") ? val.indexOf(quote, 1) : -1;
+      if (close > 0) {
+        val = val.substring(1, close);
+      } else {
+        val = val.replace(/\s+#.*$/, '');
       }
 
       parsedKV[key] = val;
@@ -249,7 +255,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function getPullCmd() {
     if (previewContext) {
-      return 'docker compose pull app cron && docker compose up -d';
+      // Subshell without app/Compose variables from the user's shell (they
+      // would override .env); Docker settings such as DOCKER_CONTEXT stay.
+      return `( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1); docker compose pull app cron && docker compose up -d )`;
     }
     return PULL_CMD;
   }
@@ -319,7 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pull = currentImageMode === 'pull';
     let intro;
     if (pull && previewContext) {
-      intro = `This is the preview generator for <strong>PR #${previewContext.pr}</strong>: the <code>.env</code> you download here already points at this PR's own preview image <code>${previewContext.image}:${previewContext.tag}</code> (its latest commit), so the command below works as-is in any shell. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
+      intro = `This is the preview generator for <strong>PR #${previewContext.pr}</strong>: the <code>.env</code> you download here already points at this PR's own preview image <code>${previewContext.image}:${previewContext.tag}</code> (its latest commit). The command below is for a POSIX shell (bash, zsh); it leaves out app and Compose variables exported in your shell, which would override the <code>.env</code>, and keeps your Docker settings. In PowerShell, use the command from the PR comment. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
     } else if (pull && isArm64) {
       intro = `The published GHCR image is a multi-architecture build (including <code>linux/arm64</code>), so downloading it works on ARM64 too. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
     } else if (pull) {
