@@ -466,13 +466,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // Writes a form value so Compose reads it back unchanged: bare when safe,
-  // else single quotes (no interpolation), else double quotes when nothing
-  // inside them is special.
+  // else single quotes (no interpolation), else escaped double quotes.
   function envValue(value) {
     const text = String(value);
     if (/^[A-Za-z0-9_.\/:@,+=%?&-]*$/.test(text)) return text;
     if (!text.includes("'")) return `'${text}'`;
-    return /[$"\\`]/.test(text) ? text : `"${text}"`;
+    // Double quotes with Compose's escapes: \\ and \" , and $$ for $.
+    return `"${text.replace(/[\\"$]/g, ch => (ch === '$' ? '$$' : `\\${ch}`))}"`;
   }
 
   function buildMongoSection(user, pass, dbName, mongoUri) {
