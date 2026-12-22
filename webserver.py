@@ -49,6 +49,15 @@ def _log_exception(context, exc):
 @app.errorhandler(429)
 def ratelimit_handler(e):
     return jsonify({'error': 'Te veel verzoeken. Probeer het later opnieuw.'}), 429
+
+class AccountUnavailable(Exception):
+    """De database gaf geen antwoord: onbekend of de sessie nog geldig is."""
+
+@app.errorhandler(AccountUnavailable)
+def account_unavailable_handler(e):
+    # Not 401: the login may be fine, so the browser must not act as logged out.
+    return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 503
+
 env_name = os.getenv("FLASK_ENV", "development")
 secret_key = os.getenv("FLASK_SECRET_KEY")
 if env_name == "production" and not secret_key:
@@ -310,10 +319,19 @@ def remove_user_plugin_category(username, url, category):
         print(f"Fout bij verwijderen categorie voor plugin: {e}")
         return False
 
-def delete_any_plugin(url):
+def _owned_plugin_filter(url, owner):
+    """Filter voor de plugin van één eigenaar; anderen kunnen dezelfde URL hebben.
+
+    Een lege eigenaar staat voor plugins zonder (bruikbare) eigenaar, zoals de
+    adminlijst ze toont."""
+    if owner:
+        return {"url": url, "owner": owner}
+    return {"url": url, "$or": [{"owner": ""}, {"owner": {"$not": {"$type": "string"}}}]}
+
+def delete_any_plugin(url, owner):
     """Verwijder plugin (admin functie)"""
     try:
-        result = db.plugins.delete_many({"url": url})
+        result = db.plugins.delete_many(_owned_plugin_filter(url, owner))
         return result.deleted_count > 0
     except Exception as e:
         print(f"Fout bij verwijderen plugin: {e}")
@@ -411,18 +429,22 @@ def get_current_user():
         user = db.users.find_one({'username': session['user']})
     except Exception as e:
         _log_exception('laden van gebruiker', e)
-        return None
-    if not user or session.get('uid') != str(user['_id']):
+        raise AccountUnavailable() from e
+    if not user or session.get('uid') != account_id(user):
         # Also sessions from before 'uid' existed: those log in once more.
         end_session()
         return None
     user.pop('_id')
     return user
 
+def account_id(user):
+    """Id van een account als tekst, met het BSON-type erbij (42 is niet "42")."""
+    return bson_dumps(user['_id'], json_options=CANONICAL_JSON_OPTIONS)
+
 def start_session(user):
     """Log een gebruiker in; 'user' is het document uit de database, met _id."""
     session['user'] = user['username']
-    session['uid'] = str(user['_id'])
+    session['uid'] = account_id(user)
 
 def end_session():
     session.pop('user', None)
@@ -1873,6 +1895,7 @@ def auth_status():
     return jsonify({
         'logged_in': bool(user),
         'username': user['username'] if user else None,
+        'account_id': session['uid'] if user else None,
         'role': user.get('role', 'user') if user else 'user',
         'language': user.get('language', 'nl') if user else 'nl',
         # None: this account never saved preferences.
@@ -1934,8 +1957,8 @@ def clean_preferences(stored):
 def update_user_preferences():
     """Bewaar weergavevoorkeuren op het account; alleen de meegestuurde velden wijzigen.
 
-    'user' is het account waarvoor de keuze gemaakt is: een ander tabblad kan
-    intussen met een ander account zijn ingelogd. Met 'only_if_empty' wordt niets
+    'account_id' is het account waarvoor de keuze gemaakt is: een ander tabblad
+    kan intussen met een ander account zijn ingelogd. Met 'only_if_empty' wordt niets
     overschreven als het account al voorkeuren heeft. Beide geven anders een 409.
     """
     data = request.get_json(silent=True)
@@ -1947,7 +1970,7 @@ def update_user_preferences():
             return jsonify({'error': 'Ongeldige voorkeuren'}), 400
 
     username = session['user']
-    if data.get('user') != username:
+    if data.get('account_id') != session['uid']:
         return jsonify({'error': 'Er is een ander account ingelogd'}), 409
 
     try:
@@ -2047,7 +2070,7 @@ def admin_get_users():
             # Canonical Extended JSON keeps the exact BSON type of the id
             # (ObjectId, or the string/int/long/double id of an account
             # restored from an older backup).
-            'id': bson_dumps(u['_id'], json_options=CANONICAL_JSON_OPTIONS),
+            'id': account_id(u),
             'role': u.get('role', 'user'),
             'plugin_count': plugin_count,
             'discord_webhook_url': u.get('discord_webhook_url', ''),
@@ -2442,7 +2465,10 @@ def admin_get_plugins():
 @require_co_admin
 def admin_delete_plugin(url):
     """Verwijder plugin (admin)"""
-    if delete_any_plugin(url):
+    owner = request.args.get('owner')
+    if owner is None:
+        return jsonify({'error': 'Geen eigenaar opgegeven'}), 400
+    if delete_any_plugin(url, owner):
         return jsonify({'success': True})
     return jsonify({'error': 'Plugin niet gevonden'}), 404
 
@@ -2456,6 +2482,10 @@ def admin_update_plugin_details(url):
         new_author = data.get('author')
         new_category = data.get('category')
 
+        owner = request.args.get('owner')
+
+        if owner is None:
+            return jsonify({'error': 'Geen eigenaar opgegeven'}), 400
         if not new_title or not new_author:
             return jsonify({'error': 'Titel en auteur zijn vereist'}), 400
 
@@ -2467,7 +2497,7 @@ def admin_update_plugin_details(url):
             update_data["category"] = new_category
 
         result = db.plugins.update_many(
-            {"url": url},
+            _owned_plugin_filter(url, owner),
             {"$set": update_data},
         )
 

@@ -90,16 +90,17 @@ class ApiAdmin {
         return this._fetch(query ? `/admin/plugins?${query}` : '/admin/plugins');
     }
 
-    updatePlugin(url, pluginData) {
-        return this._fetch(`/admin/plugins/${encodeURIComponent(url)}/details`, {
+    // The owner is part of the plugin: others can have the same URL.
+    updatePlugin(url, owner, pluginData) {
+        return this._fetch(`/admin/plugins/${encodeURIComponent(url)}/details?owner=${encodeURIComponent(owner)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(pluginData),
         });
     }
 
-    deletePlugin(url) {
-        return this._fetch(`/admin/plugins/${encodeURIComponent(url)}`, { method: 'DELETE' });
+    deletePlugin(url, owner) {
+        return this._fetch(`/admin/plugins/${encodeURIComponent(url)}?owner=${encodeURIComponent(owner)}`, { method: 'DELETE' });
     }
 
     checkUpdate() {

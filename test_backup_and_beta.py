@@ -25,7 +25,7 @@ class TestBackupEndpoints(unittest.TestCase):
         db.plugins.insert_one({'title': 'TestPlugin', 'url': 'https://example.com/plugin'})
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_backup'
-            sess['uid'] = str(db.users.find_one({'username': 'admin_backup'})['_id'])
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_backup'}))
 
     def tearDown(self):
         db.users.delete_many({})
@@ -125,7 +125,7 @@ class TestBetaEndpoints(unittest.TestCase):
         db.users.insert_one({'username': 'admin_beta', 'password': 'x', 'role': 'admin'})
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin_beta'
-            sess['uid'] = str(db.users.find_one({'username': 'admin_beta'})['_id'])
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin_beta'}))
 
     def tearDown(self):
         db.users.delete_many({})

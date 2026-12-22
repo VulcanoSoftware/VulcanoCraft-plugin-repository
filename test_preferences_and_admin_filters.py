@@ -4,6 +4,7 @@ import re
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
 import mongomock
 
@@ -32,12 +33,14 @@ class Base(unittest.TestCase):
     def login(self, username):
         with self.app.session_transaction() as sess:
             sess['user'] = username
-            sess['uid'] = str(db.users.find_one({'username': username})['_id'])
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': username}))
 
 
 class TestPreferences(Base):
     def save(self, prefs, user='bob', **extra):
-        return self.app.post('/api/user/preferences', json={'user': user, 'preferences': prefs, **extra})
+        account = db.users.find_one({'username': user})
+        return self.app.post('/api/user/preferences', json={
+            'account_id': webserver.account_id(account) if account else None, 'preferences': prefs, **extra})
 
     def test_saved_per_account(self):
         self.login('bob')
@@ -120,7 +123,7 @@ class TestSessionBelongsToOneAccount(Base):
         self.register_and_login(other)
         self.assertEqual(self.app.post('/api/user/language', json={'language': 'fr'}).status_code, 401)
         self.assertEqual(self.app.get('/auth-status').get_json(), {
-            'logged_in': False, 'username': None, 'role': 'user', 'language': 'nl', 'preferences': None})
+            'logged_in': False, 'username': None, 'account_id': None, 'role': 'user', 'language': 'nl', 'preferences': None})
         self.assertEqual(other.post('/api/user/language', json={'language': 'fr'}).status_code, 200)
 
     def test_new_admin_does_not_give_an_old_session_rights(self):
@@ -130,11 +133,57 @@ class TestSessionBelongsToOneAccount(Base):
         db.users.insert_one({'username': 'admin', 'password': 'x', 'role': 'admin'})
         self.assertEqual(self.app.get('/admin/plugins').status_code, 403)
 
+    def test_account_id_keeps_its_type(self):
+        db.users.insert_one({'_id': '42', 'username': 'dave', 'password': 'x', 'role': 'user'})
+        self.login('dave')
+        self.assertTrue(self.app.get('/auth-status').get_json()['logged_in'])
+        db.users.delete_one({'username': 'dave'})
+        db.users.insert_one({'_id': 42, 'username': 'dave', 'password': 'x', 'role': 'admin'})
+        self.assertFalse(self.app.get('/auth-status').get_json()['logged_in'])
+
+    def test_database_failure_is_not_a_logout(self):
+        self.login('bob')
+        with patch.object(webserver, 'db') as broken:
+            broken.users.find_one.side_effect = ConnectionError('down')
+            self.assertEqual(self.app.get('/auth-status').status_code, 503)
+            self.assertEqual(self.app.post('/api/user/preferences', json={}).status_code, 503)
+        self.assertTrue(self.app.get('/auth-status').get_json()['logged_in'])
+
     def test_session_without_account_id_must_log_in_again(self):
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin'
         self.assertEqual(self.app.get('/admin/plugins').status_code, 403)
         self.assertFalse(self.app.get('/auth-status').get_json()['logged_in'])
+
+
+class TestAdminPluginActions(Base):
+    URL = 'https://modrinth.com/plugin/shared'
+
+    def setUp(self):
+        super().setUp()
+        db.plugins.insert_many([{'url': self.URL, 'title': 'Old', 'author': 'x', **owner}
+                                for owner in ({'owner': 'bob'}, {'owner': 'admin'}, {}, {'owner': 5})])
+        self.login('admin')
+
+    def titles(self):
+        return [(p.get('owner'), p['title']) for p in db.plugins.find({'url': self.URL})]
+
+    def test_edit_only_changes_the_selected_owner(self):
+        body = {'title': 'New', 'author': 'y'}
+        path = f'/admin/plugins/{quote(self.URL, safe="")}/details'
+        self.assertEqual(self.app.post(path, json=body).status_code, 400)
+        self.assertEqual(self.app.post(f'{path}?owner=nobody', json=body).status_code, 404)
+        self.assertEqual(self.app.post(f'{path}?owner=bob', json=body).status_code, 200)
+        self.assertEqual(self.titles(), [('bob', 'New'), ('admin', 'Old'), (None, 'Old'), (5, 'Old')])
+
+    def test_delete_only_removes_the_selected_owner(self):
+        path = f'/admin/plugins/{quote(self.URL, safe="")}'
+        self.assertEqual(self.app.delete(path).status_code, 400)
+        self.assertEqual(self.app.delete(f'{path}?owner=bob').status_code, 200)
+        self.assertEqual([owner for owner, _ in self.titles()], ['admin', None, 5])
+        # Without a usable owner the list shows none.
+        self.assertEqual(self.app.delete(f'{path}?owner=').status_code, 200)
+        self.assertEqual([owner for owner, _ in self.titles()], ['admin'])
 
 
 class TestAdminPluginFilters(Base):

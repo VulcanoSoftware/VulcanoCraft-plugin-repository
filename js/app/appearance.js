@@ -29,6 +29,7 @@ const PALETTE_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="curr
 class Appearance {
     constructor() {
         const cache = readCache();
+        // The account's id, not its name: a name can be registered again.
         this.user = cache ? cache.user || null : null;
         this.prefs = { ...DEFAULTS, ...(cache ? cache.prefs : {}) };
         // Choices the server has not confirmed yet. Kept in the cache as well,
@@ -36,6 +37,8 @@ class Appearance {
         this.pending = this.user ? { ...cache.unsaved } : {};
         // The account has no preferences yet and saving the first ones failed.
         this.adoptLater = false;
+        // Something was chosen during that failed attempt: try once more.
+        this.adoptAgain = false;
         this.saveTimer = null;
         this.saving = null;
         this.syncId = 0;
@@ -63,7 +66,7 @@ class Appearance {
         } finally {
             if (id === this.syncId) {
                 this.syncing = false;
-                if (this.user && !this.adoptLater && Object.keys(this.pending).length) this._scheduleSave();
+                if (this.user && (!this.adoptLater || this.adoptAgain) && Object.keys(this.pending).length) this._scheduleSave();
             }
         }
     }
@@ -81,9 +84,9 @@ class Appearance {
         }
         if (id !== this.syncId) return;
 
-        this.adoptLater = false;
+        this.adoptLater = this.adoptAgain = false;
         const previousUser = this.user;
-        this.user = status.logged_in ? status.username : null;
+        this.user = status.logged_in ? status.account_id : null;
         // Unsaved choices belong to whoever made them, visitor or account.
         if (previousUser !== this.user) this.pending = {};
         if (status.logged_in && status.preferences) {
@@ -93,12 +96,16 @@ class Appearance {
             // Nothing saved yet: take along what was chosen in this browser.
             const chosen = Object.fromEntries(Object.entries(this.prefs)
                 .filter(([key, value]) => key in DEFAULTS && value !== DEFAULTS[key]));
+            const before = JSON.stringify(this.pending);
             const result = Object.keys(chosen).length ? await this._send(chosen, true) : 'saved';
             if (id !== this.syncId) return;
             // Another device saved something first; that wins.
             if (result === 'conflict') return this._loadFromAccount(id);
             if (result === 'saved') this._confirm(chosen);
-            else this.adoptLater = true;
+            else {
+                this.adoptLater = true;
+                this.adoptAgain = JSON.stringify(this.pending) !== before;
+            }
         } else if (previousUser !== this.user) {
             // Someone else's look must not stay behind on a shared browser.
             this.prefs = { ...DEFAULTS, ...this.pending };
@@ -191,7 +198,7 @@ class Appearance {
             const response = await fetch('/api/user/preferences', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ user: this.user, only_if_empty: onlyIfEmpty, preferences }),
+                body: JSON.stringify({ account_id: this.user, only_if_empty: onlyIfEmpty, preferences }),
                 keepalive: true
             });
             // 401: logged out in another tab.

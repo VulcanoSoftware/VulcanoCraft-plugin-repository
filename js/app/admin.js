@@ -753,15 +753,15 @@ class AdminPage {
     }
 
     async _handlePluginUpdate(inputElement) {
-        const url = inputElement.dataset.url;
         const card = inputElement.closest('.card-body');
+        const { url, owner } = card.dataset;
         const pluginData = {
             title: card.querySelector('.plugin-title').value,
             author: card.querySelector('.plugin-author').value,
             category: card.querySelector('.plugin-category').value,
         };
         try {
-            await ApiAdmin.updatePlugin(url, pluginData);
+            await ApiAdmin.updatePlugin(url, owner, pluginData);
             // Only the counts: reloading the list would take the card away while editing.
             if (inputElement.matches('.plugin-category')) this._refreshPluginCounts();
         } catch (error) {
@@ -771,7 +771,7 @@ class AdminPage {
     }
 
     async _handleDeletePlugin(button) {
-        const url = button.dataset.url;
+        const { url, owner } = button.closest('.card-body').dataset;
         const title = button.dataset.title;
         const confirmed = await showConfirmModal({
             title: i18n.t('admin.delete_plugin_title'),
@@ -783,7 +783,7 @@ class AdminPage {
 
         if (confirmed) {
             try {
-                await ApiAdmin.deletePlugin(url);
+                await ApiAdmin.deletePlugin(url, owner);
                 this._loadPlugins();
             } catch (error) {
                 await showAlertModal(i18n.t('error.delete_plugin'), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
@@ -1387,18 +1387,18 @@ class AdminPage {
         return `
             <div class="col-md-6 mb-3">
                 <div class="card h-100">
-                    <div class="card-body d-flex flex-column">
+                    <div class="card-body d-flex flex-column" data-url="${url}" data-owner="${escapeHtml(plugin.owner || '')}">
                         <div class="d-flex align-items-center mb-2">
                             <img src="${icon}" style="width: 40px; height: 40px; margin-right: 10px;" alt="" loading="lazy">
                             <div style="flex-grow: 1; min-width: 0;">
-                                <input type="text" class="form-control form-control-sm mb-1 plugin-field plugin-title" value="${title}" data-url="${url}" aria-label="${escapeHtml(i18n.t('admin.plugin_title'))}">
-                                <input type="text" class="form-control form-control-sm mb-1 plugin-field plugin-author" value="${escapeHtml(plugin.author || i18n.t('common.unknown'))}" data-url="${url}" aria-label="${escapeHtml(i18n.t('common.author'))}">
-                                <select class="form-select form-select-sm plugin-field plugin-category" data-url="${url}" aria-label="${escapeHtml(i18n.t('admin.filter_category'))}">${this._categoryOptions(plugin.category || '')}</select>
+                                <input type="text" class="form-control form-control-sm mb-1 plugin-field plugin-title" value="${title}" aria-label="${escapeHtml(i18n.t('admin.plugin_title'))}">
+                                <input type="text" class="form-control form-control-sm mb-1 plugin-field plugin-author" value="${escapeHtml(plugin.author || i18n.t('common.unknown'))}" aria-label="${escapeHtml(i18n.t('common.author'))}">
+                                <select class="form-select form-select-sm plugin-field plugin-category" aria-label="${escapeHtml(i18n.t('admin.filter_category'))}">${this._categoryOptions(plugin.category || '')}</select>
                             </div>
                         </div>
                         <div class="d-flex flex-wrap align-items-center gap-2 small text-muted mb-3">${details.join('')}</div>
                         <div class="d-flex gap-2 mt-auto">
-                            <button class="btn btn-danger btn-sm delete-plugin-btn" data-url="${url}" data-title="${title}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
+                            <button class="btn btn-danger btn-sm delete-plugin-btn" data-title="${title}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
                             ${link ? `<a class="btn btn-outline-primary btn-sm" href="${link}" target="_blank" rel="noopener noreferrer"><i class="fas fa-external-link-alt me-1"></i>${i18n.t('common.view')}</a>` : ''}
                         </div>
                     </div>

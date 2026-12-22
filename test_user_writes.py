@@ -26,7 +26,7 @@ class TestTargetedUserWrites(unittest.TestCase):
     def admin_session(self):
         with self.app.session_transaction() as sess:
             sess['user'] = 'admin'
-            sess['uid'] = str(db.users.find_one({'username': 'admin'})['_id'])
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'admin'}))
 
     def assert_admin_password(self, password):
         ok, _ = verify_password(db.users.find_one({"username": "admin"})["password"], password)
@@ -137,7 +137,7 @@ class TestTargetedUserWrites(unittest.TestCase):
         db.users.insert_one({"username": "w_user", "password": old_hash, "role": "user"})
         with self.app.session_transaction() as sess:
             sess['user'] = 'w_user'
-            sess['uid'] = str(db.users.find_one({'username': 'w_user'})['_id'])
+            sess['uid'] = webserver.account_id(db.users.find_one({'username': 'w_user'}))
         # The request read the user before a reset elsewhere replaced the hash.
         stale = {"username": "w_user", "password": old_hash, "role": "user"}
         db.users.update_one({"username": "w_user"}, {"$set": {"password": hash_password("Reset123!")}})
