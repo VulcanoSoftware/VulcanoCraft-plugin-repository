@@ -165,6 +165,11 @@ class TestAdminPluginFilters(Base):
             self.assertEqual(len(self.titles(sort=sort, search='')), 4)
         self.assertEqual(self.titles(loader='paper', category='Lobby', sort='name_asc'), ['', 'Beta'])
 
+    def test_absurd_version_does_not_block_the_list(self):
+        db.plugins.insert_one({'title': 'Huge', 'owner': 'bob', 'url': 'https://example.com/huge',
+                               'versions': '9' * 5000, 'pinned_version': f"1.0 ({'8' * 5000})"})
+        self.assertIn('Huge', self.titles(status='update', sort='name_asc'))
+
     def test_add_plugin_keeps_only_text_loaders(self):
         self.app.post('/add_plugin', json={'plugin_data': {
             'url': 'https://example.com/new', 'title': 'New', 'loaders': [{'x': 1}, 'paper', None]}})

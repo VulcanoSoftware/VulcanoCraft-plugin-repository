@@ -653,7 +653,7 @@ class AdminPage {
             this._loadCategories();
             this._loadPlugins(); // Refresh plugin category dropdowns
         } catch (error) {
-            await showAlertModal(i18n.t('admin.add_cat_error', { error: error.message }), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
+            await showAlertModal(i18n.t('admin.add_cat_error', { error: escapeHtml(error.message) }), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
         }
     }
 
@@ -672,7 +672,7 @@ class AdminPage {
         const username = button.dataset.username;
         const confirmed = await showConfirmModal({
             title: i18n.t('admin.delete_user_title'),
-            message: i18n.t('admin.delete_user_confirm', { username }),
+            message: i18n.t('admin.delete_user_confirm', { username: escapeHtml(username) }),
             confirmText: i18n.t('common.delete'),
             confirmClass: 'btn-danger',
             iconClass: 'fas fa-user-times text-danger'
@@ -713,7 +713,7 @@ class AdminPage {
                 this._loadPlugins();
             }
         } catch (error) {
-            await showAlertModal(i18n.t('admin.update_cat_error', { error: error.message }), i18n.t('common.error'), "fas fa-exclamation-triangle text-danger");
+            await showAlertModal(i18n.t('admin.update_cat_error', { error: escapeHtml(error.message) }), i18n.t('common.error'), "fas fa-exclamation-triangle text-danger");
             this._loadCategories();
         }
     }
@@ -724,9 +724,9 @@ class AdminPage {
 
         let message = '';
         if (pluginCount > 0) {
-            message = `<div class="alert alert-warning mb-3"><i class="fas fa-exclamation-triangle me-2"></i>${i18n.t('admin.delete_cat_warn', { count: pluginCount })}</div>${i18n.t('admin.delete_cat_confirm', { name })}`;
+            message = `<div class="alert alert-warning mb-3"><i class="fas fa-exclamation-triangle me-2"></i>${i18n.t('admin.delete_cat_warn', { count: pluginCount })}</div>${i18n.t('admin.delete_cat_confirm', { name: escapeHtml(name) })}`;
         } else {
-            message = i18n.t('admin.delete_cat_confirm', { name });
+            message = i18n.t('admin.delete_cat_confirm', { name: escapeHtml(name) });
         }
 
         const confirmed = await showConfirmModal({
@@ -744,10 +744,10 @@ class AdminPage {
                 this._loadPlugins();
                 if (res && res.deleted_plugins_count !== undefined) {
                     const extra = res.deleted_plugins_count > 0 ? i18n.t('admin.cat_deleted_extra_plugins', { count: res.deleted_plugins_count }) : '';
-                    await showAlertModal(i18n.t('admin.cat_deleted_success', { name, extra }), i18n.t('common.success'), 'fas fa-check-circle text-success');
+                    await showAlertModal(i18n.t('admin.cat_deleted_success', { name: escapeHtml(name), extra }), i18n.t('common.success'), 'fas fa-check-circle text-success');
                 }
             } catch (error) {
-                await showAlertModal(i18n.t('error.delete_cat') + `: ${error.message}`, i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
+                await showAlertModal(i18n.t('error.delete_cat') + `: ${escapeHtml(error.message)}`, i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
             }
         }
     }
@@ -765,7 +765,7 @@ class AdminPage {
             // Only the counts: reloading the list would take the card away while editing.
             if (inputElement.matches('.plugin-category')) this._refreshPluginCounts();
         } catch (error) {
-            await showAlertModal(i18n.t('admin.update_plugin_error', { error: error.message }), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
+            await showAlertModal(i18n.t('admin.update_plugin_error', { error: escapeHtml(error.message) }), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
             this._loadPlugins();
         }
     }
@@ -775,7 +775,7 @@ class AdminPage {
         const title = button.dataset.title;
         const confirmed = await showConfirmModal({
             title: i18n.t('admin.delete_plugin_title'),
-            message: i18n.t('admin.delete_plugin_confirm', { title }),
+            message: i18n.t('admin.delete_plugin_confirm', { title: escapeHtml(title) }),
             confirmText: i18n.t('common.delete'),
             confirmClass: 'btn-danger',
             iconClass: 'fas fa-trash-alt text-danger'
@@ -1302,7 +1302,7 @@ class AdminPage {
 
         const pluginWord = user.plugin_count === 1 ? i18n.t('common.plugin') : i18n.t('common.plugins');
 
-        const webhookUrl = user.discord_webhook_url || '';
+        const webhookUrl = escapeHtml(user.discord_webhook_url || '');
         const webhookEnabled = Boolean(user.discord_notifications_enabled);
         let webhookBadge = `<span class="badge bg-secondary mb-2" title="${i18n.t('admin.discord_not_configured') || 'Geen Discord Webhook'}"><i class="fab fa-discord me-1"></i>${i18n.t('admin.no_webhook') || 'Geen Webhook'}</span>`;
         if (webhookUrl) {
@@ -1318,7 +1318,7 @@ class AdminPage {
                 <div class="card h-100">
                     <div class="card-body text-center">
                         <i class="fas fa-user-circle" style="font-size: 3rem; color: #6c757d;"></i>
-                        <h6 class="card-title mt-1 mb-1">${user.username}</h6>
+                        <h6 class="card-title mt-1 mb-1">${escapeHtml(user.username)}</h6>
                         <div class="d-flex justify-content-center flex-wrap gap-1 mb-2">
                             <span class="badge ${this._getRoleBadgeClass(user.role)}">${user.role}</span>
                             <span class="badge bg-primary"><i class="fas fa-puzzle-piece me-1"></i>${user.plugin_count} ${pluginWord}</span>
@@ -1326,8 +1326,8 @@ class AdminPage {
                         <div>${webhookBadge}</div>
                         ${webhookUrl ? `<div class="small text-muted text-truncate mb-2" style="font-size: 0.75rem;" title="${webhookUrl}">${webhookUrl}</div>` : ''}
                         ${canEdit ? `
-                            <select class="form-select form-select-sm mb-2 user-role-select" data-username="${user.username}" data-user-id="${escapeHtml(user.id)}">${roleOptions}</select>
-                            <button class="btn btn-danger btn-sm delete-user-btn" data-username="${user.username}" data-user-id="${escapeHtml(user.id)}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
+                            <select class="form-select form-select-sm mb-2 user-role-select" data-username="${escapeHtml(user.username)}" data-user-id="${escapeHtml(user.id)}">${roleOptions}</select>
+                            <button class="btn btn-danger btn-sm delete-user-btn" data-username="${escapeHtml(user.username)}" data-user-id="${escapeHtml(user.id)}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
                         ` : ''}
                     </div>
                 </div>

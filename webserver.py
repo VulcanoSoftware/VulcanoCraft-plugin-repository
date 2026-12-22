@@ -2308,7 +2308,8 @@ def _plugin_pins(plugin):
 
 
 def _version_key(version):
-    parts = [int(n) for n in re.findall(r'[0-9]+', version)]
+    # Capped: int() refuses thousands of digits, and any user can store them.
+    parts = [int(n[:18]) for n in re.findall(r'[0-9]+', version)]
     while parts and parts[-1] == 0:
         parts.pop()
     return parts

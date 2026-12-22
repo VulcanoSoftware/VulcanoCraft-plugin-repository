@@ -31,7 +31,11 @@ class Appearance {
         const cache = readCache();
         this.user = cache ? cache.user || null : null;
         this.prefs = { ...DEFAULTS, ...(cache ? cache.prefs : {}) };
-        this.pending = {};
+        // Choices the server has not confirmed yet. Kept in the cache as well,
+        // so the next page saves whatever this one could not.
+        this.pending = this.user ? { ...cache.unsaved } : {};
+        // The account has no preferences yet and saving the first ones failed.
+        this.adoptLater = false;
         this.saveTimer = null;
         this.saving = null;
         this.syncId = 0;
@@ -41,8 +45,8 @@ class Appearance {
         this.ready = this.sync();
         // Logging in or out without a page load (admin page).
         document.addEventListener('auth-changed', () => { this.ready = this.sync(); });
-        // Leaving within the save delay must not lose the last choice.
-        window.addEventListener('pagehide', () => this._flush(true));
+        // Leaving within the save delay: do not wait for the next page.
+        window.addEventListener('pagehide', () => this._flush());
         i18n.init().then(() => i18n.applyTranslations());
     }
 
@@ -59,7 +63,7 @@ class Appearance {
         } finally {
             if (id === this.syncId) {
                 this.syncing = false;
-                if (this.user && Object.keys(this.pending).length) this._scheduleSave();
+                if (this.user && !this.adoptLater && Object.keys(this.pending).length) this._scheduleSave();
             }
         }
     }
@@ -77,22 +81,24 @@ class Appearance {
         }
         if (id !== this.syncId) return;
 
+        this.adoptLater = false;
         const previousUser = this.user;
         this.user = status.logged_in ? status.username : null;
-        // Unsaved choices belong to whoever made them.
-        if (previousUser && previousUser !== this.user) this.pending = {};
+        // Unsaved choices belong to whoever made them, visitor or account.
+        if (previousUser !== this.user) this.pending = {};
         if (status.logged_in && status.preferences) {
-            // Choices made while this request was running are newer.
+            // Choices that were not saved yet are newer.
             this.prefs = { ...DEFAULTS, ...status.preferences, ...this.pending };
         } else if (status.logged_in && (previousUser === null || previousUser === this.user)) {
             // Nothing saved yet: take along what was chosen in this browser.
             const chosen = Object.fromEntries(Object.entries(this.prefs)
                 .filter(([key, value]) => key in DEFAULTS && value !== DEFAULTS[key]));
-            // "conflict": another device saved something first; that wins.
-            if (Object.keys(chosen).length && await this._send(chosen, true) === 'conflict') {
-                return this.sync();
-            }
+            const result = Object.keys(chosen).length ? await this._send(chosen, true) : 'saved';
             if (id !== this.syncId) return;
+            // Another device saved something first; that wins.
+            if (result === 'conflict') return this._loadFromAccount(id);
+            if (result === 'saved') this._confirm(chosen);
+            else this.adoptLater = true;
         } else if (previousUser !== this.user) {
             // Someone else's look must not stay behind on a shared browser.
             this.prefs = { ...DEFAULTS, ...this.pending };
@@ -100,7 +106,7 @@ class Appearance {
         if (!this.user) this.pending = {};
         this._applyAndCache();
         this._syncControls();
-        this._showStatus();
+        this._showStatus(this.adoptLater ? 'save_failed' : undefined);
     }
 
     set(changes) {
@@ -117,8 +123,14 @@ class Appearance {
         if (hadAnimations !== this.prefs.animations) {
             document.dispatchEvent(new CustomEvent('animations-changed'));
         }
+        this._cache();
+    }
+
+    _cache() {
         try {
-            localStorage.setItem(CACHE_KEY, JSON.stringify({ user: this.user, prefs: this.prefs }));
+            localStorage.setItem(CACHE_KEY, JSON.stringify({
+                user: this.user, prefs: this.prefs, unsaved: this.pending
+            }));
         } catch (error) {
             // Storage blocked: the account still remembers it.
         }
@@ -129,38 +141,48 @@ class Appearance {
         this.saveTimer = setTimeout(() => this._flush(), SAVE_DELAY);
     }
 
-    _flush(leaving = false) {
+    /** Send everything that is not saved yet, one request at a time. */
+    _flush() {
         clearTimeout(this.saveTimer);
-        // One save at a time; later choices stay in `pending` until it is done.
-        // sync() saves what is pending once it knows the account's choices.
-        // Leaving the page cannot wait for either.
-        if ((this.syncing || this.saving) && !leaving) return;
+        // Both continue with what is pending when they are done.
+        if (this.syncing || this.saving) return;
         if (!this.user || !Object.keys(this.pending).length) return;
+        if (this.adoptLater) {
+            this.ready = this.sync();
+            return;
+        }
         const user = this.user;
-        const changes = this.pending;
-        this.pending = {};
+        const changes = { ...this.pending };
         this._showStatus('saving');
 
-        const saving = this._send(changes).then(result => {
-            if (this.saving === saving) this.saving = null;
+        this.saving = this._send(changes).then(result => {
+            this.saving = null;
             if (user !== this.user) return;
             if (result === 'conflict') {
                 // Someone else is logged in by now: this choice is not theirs.
                 this.pending = {};
                 if (!this.syncing) this.ready = this.sync();
-            } else if (result === 'failed') {
-                // Goes along with the next change, unless chosen differently since.
-                for (const [key, value] of Object.entries(changes)) {
-                    if (this.prefs[key] === value) this.pending[key] = value;
-                }
-                this._showStatus('save_failed');
-            } else if (Object.keys(this.pending).length) {
-                this._scheduleSave();
-            } else {
-                this._showStatus();
+                return;
             }
+            // Chosen while this request was running.
+            const hasNewer = Object.entries(this.pending).some(([key, value]) => changes[key] !== value);
+            if (result === 'saved') {
+                this._confirm(changes);
+                this._cache();
+                this._showStatus();
+            } else {
+                // Without a newer choice this waits for the next change or page.
+                this._showStatus('save_failed');
+            }
+            if (hasNewer) this._scheduleSave();
         });
-        this.saving = saving;
+    }
+
+    /** These values are on the account now, unless chosen differently since. */
+    _confirm(saved) {
+        for (const [key, value] of Object.entries(saved)) {
+            if (this.pending[key] === value) delete this.pending[key];
+        }
     }
 
     /** Save for this.user only. Resolves to 'saved', 'conflict' or 'failed'. */
