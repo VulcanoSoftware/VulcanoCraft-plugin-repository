@@ -171,15 +171,22 @@ document.addEventListener('DOMContentLoaded', () => {
     return { parsedKV, customKV, customRaw };
   }
 
-  function applyMongoCredentials(parsedKV) {
+  function applyMongoCredentials(parsedKV, skipped) {
     if (parsedKV['MONGO_URI'] && parsedKV['MONGO_URI'].startsWith('mongodb://')) {
       const match = parsedKV['MONGO_URI'].match(/^mongodb:\/\/([^:]+):([^@]+)@([^:\/]+)(?::(\d+))?\/([^?]+)/);
-      if (match) {
-        elements.mongoUser.value = decodeURIComponent(match[1]);
-        elements.mongoPassword.value = decodeURIComponent(match[2]);
+      // Its credentials are percent-encoded; a line break (%0A) cannot fit
+      // the single-line fields, so such a URI is skipped like other values.
+      const creds = match && [match[1], match[2]].map(part => {
+        try { return decodeURIComponent(part); } catch (e) { return null; }
+      });
+      if (match && creds.every(part => part !== null && !/[\r\n]/.test(part))) {
+        elements.mongoUser.value = creds[0];
+        elements.mongoPassword.value = creds[1];
         elements.mongoHost.value = match[3];
         if (match[4]) elements.mongoPort.value = match[4];
         elements.mongoDbName.value = match[5];
+      } else if (match) {
+        skipped.push('MONGO_URI');
       }
     }
     if (parsedKV['MONGO_ROOT_USERNAME']) elements.mongoUser.value = parsedKV['MONGO_ROOT_USERNAME'];
@@ -224,7 +231,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (currentDeployMethod !== 'local' && validHostPort(parsedKV['VULCANOCRAFT_PORT'])) {
       elements.appPort.value = parsedKV['VULCANOCRAFT_PORT'];
     }
-    applyMongoCredentials(parsedKV);
+    applyMongoCredentials(parsedKV, rejected);
     applyServerAndApiCredentials(parsedKV);
     applyBackupSettings(parsedKV);
     // Never carry a published key, or one Compose would read differently, into a download.
@@ -252,7 +259,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const { parsedKV, customKV, customRaw } = parseEnvContent(text);
         const rejected = applyEnvToForm(file.name, parsedKV, customKV, customRaw);
         if (rejected.length) {
-          showToast(`Loaded ${file.name}, but skipped ${rejected.join(', ')}: the value contains a line break, which these fields cannot hold. Enter it again in the form.`, false);
+          showToast(`Loaded ${file.name}, but skipped ${rejected.join(', ')}: the value contains a line break (or, in MONGO_URI, invalid percent-encoding), which these fields cannot hold. Enter it again in the form.`, false);
         } else {
           showToast(`Successfully loaded configuration from ${file.name}!`);
         }
