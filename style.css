@@ -120,6 +120,7 @@ body {
 .btn-primary {
   background: linear-gradient(135deg, #031d36 0%, #94a6b7 100%) !important;
   border: none !important;
+  color: #ffffff;
 }
 
 /* text animation  */
@@ -836,6 +837,15 @@ a.change-meta-link:hover {
   white-space: nowrap;
 }
 
+/* Bootstrap's green and red are too dark for the dark change cards. */
+.change-diff-label.text-success {
+  color: #8ee6bb !important;
+}
+
+.change-diff-label.text-danger {
+  color: #f5b0bb !important;
+}
+
 .change-pills {
   display: flex;
   flex-wrap: wrap;
@@ -1122,17 +1132,41 @@ a.change-meta-link:hover {
     color: #94a3b8 !important;
 }
 
-/* High contrast styles for Notifications and Changes pages */
-.text-muted {
-  color: #cbd5e1 !important;
+/* Muted text follows the surface it sits on: each surface sets
+   --muted-text-color and the nearest one wins. The page background is dark,
+   so the default is light. */
+:root {
+  --muted-text-color: #f1f5f9;
 }
 
-.card-text.text-muted,
-.card-footer.text-muted,
-small.text-muted,
-p.text-muted,
-span.text-muted {
-  color: #cbd5e1 !important;
+.card,
+.modal-content,
+.bg-light,
+.bg-white {
+  --muted-text-color: #475569;
+}
+
+/* Dark surfaces; keep after the light ones, some elements match both. */
+.dark-glass-card,
+.change-detail-modal,
+.counter-bar-card,
+.pagination-bar-card,
+.bg-dark,
+.text-light {
+  --muted-text-color: #cbd5e1;
+}
+
+.text-muted {
+  color: var(--muted-text-color) !important;
+}
+
+/* The page gradient gets light near the bottom, so the footer text brings
+   its own dark background. */
+footer .text-muted {
+  display: inline-block;
+  padding: 0.5rem 1.25rem;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.65);
 }
 
 .opacity-75 {
@@ -2543,7 +2577,7 @@ span.text-muted {
 }
 
 .form-check-input:checked+.form-check-label {
-  color: #667eea;
+  color: #4654c4;
   font-weight: 600;
 }
 

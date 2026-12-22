@@ -45,6 +45,11 @@ body {
   border-top-right-radius: 0.75rem !important;
 }
 
+/* Bootstrap's secondary grey is too dark for this dark theme */
+.text-secondary {
+  color: #a3adb8 !important;
+}
+
 /* Deployment Cards */
 .deploy-card {
   background-color: #0d1117;

@@ -1247,7 +1247,7 @@ class AdminPage {
 
     _getRoleBadgeClass(role) {
         if (role === 'admin') return 'bg-danger';
-        if (role === 'co-admin') return 'bg-warning';
+        if (role === 'co-admin') return 'bg-warning text-dark';
         return 'bg-secondary';
     }
 }
