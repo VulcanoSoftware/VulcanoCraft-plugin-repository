@@ -118,14 +118,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Decodes a quoted .env value the way Compose does, or returns null when
   // the value is not quoted or never closes. Single quotes only escape the
-  // quote itself; double quotes also decode \\, \n and \t, and $$ is a $.
+  // quote itself; double quotes also decode \\, \n and \t. $ handling is
+  // left to the caller, since Compose interpolates unquoted and double-quoted
+  // values alike.
   function readQuoted(val) {
     const quote = val[0];
     if (quote !== '"' && quote !== "'") return null;
     let out = '';
     for (let i = 1; i < val.length; i++) {
       const ch = val[i];
-      if (ch === quote) return quote === '"' ? out.replace(/\$\$/g, '$') : out;
+      if (ch === quote) return out;
       if (ch === '\\' && i + 1 < val.length) {
         const next = val[i + 1];
         if (next === quote) { out += next; i++; continue; }
@@ -144,6 +146,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const parsedKV = {};
     const customKV = {};
     const customRaw = {};
+    const interpolated = new Set();
 
     lines.forEach(line => {
       let trimmed = line.trim();
@@ -160,6 +163,12 @@ document.addEventListener('DOMContentLoaded', () => {
       // unescaped closing quote; in an unquoted value, " #" starts a comment.
       const quoted = readQuoted(val);
       val = quoted !== null ? quoted : val.replace(/\s+#.*$/, '');
+      // Outside single quotes Compose reads $$ as $ and $NAME or ${NAME} as
+      // a variable reference, which a plain form value cannot express.
+      if (rawVal[0] !== "'") {
+        if (val.replace(/\$\$/g, '').includes('$')) interpolated.add(key);
+        val = val.replace(/\$\$/g, '$');
+      }
 
       parsedKV[key] = val;
       if (!standardKeys.has(key)) {
@@ -168,7 +177,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
-    return { parsedKV, customKV, customRaw };
+    return { parsedKV, customKV, customRaw, interpolated };
   }
 
   function applyMongoCredentials(parsedKV, skipped) {
@@ -189,6 +198,8 @@ document.addEventListener('DOMContentLoaded', () => {
           if (value !== null && !/[\r\n]/.test(value)) {
             field.value = value;
           } else if (!parsedKV[explicitKey]) {
+            // Never leave an earlier value next to the imported credentials.
+            field.value = '';
             bad = true;
           }
         });
@@ -229,11 +240,23 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function applyEnvToForm(fileName, parsedKV, customKV, customRaw) {
-    // Form fields are single-line, so a standard value that decodes to a line
-    // break cannot be kept as it is: skip it rather than change it silently.
-    const rejected = Object.keys(parsedKV).filter(k => standardKeys.has(k) && /[\r\n]/.test(parsedKV[k]));
-    rejected.forEach(k => { delete parsedKV[k]; });
+  function applyEnvToForm(fileName, parsedKV, customKV, customRaw, interpolated = new Set()) {
+    // Form fields hold one literal line, so a standard value with a line break
+    // or a variable reference cannot be kept as it is: skip it rather than
+    // change it silently.
+    const rejected = Object.keys(parsedKV).filter(k => standardKeys.has(k)
+      && (/[\r\n]/.test(parsedKV[k]) || interpolated.has(k)));
+    // A skipped credential also clears its field, so an earlier value never
+    // ends up next to the imported ones.
+    const fieldFor = {
+      MONGO_ROOT_USERNAME: elements.mongoUser, MONGO_ROOT_PASSWORD: elements.mongoPassword,
+      ADMIN_DEFAULT_PASSWORD: elements.adminDefaultPassword, FLASK_SECRET_KEY: elements.flaskSecretKey,
+      CURSEFORGE_API_KEY: elements.curseforgeApiKey, GITHUB_TOKEN: elements.githubToken,
+    };
+    rejected.forEach(k => {
+      delete parsedKV[k];
+      if (fieldFor[k]) fieldFor[k].value = '';
+    });
     customEnvVars = { ...customKV };
     customEnvRaw = { ...customRaw };
     // VULCANOCRAFT_PORT is the Compose host port; the local run keeps port 5000.
@@ -265,10 +288,10 @@ document.addEventListener('DOMContentLoaded', () => {
     reader.onload = (e) => {
       try {
         const text = e.target.result;
-        const { parsedKV, customKV, customRaw } = parseEnvContent(text);
-        const rejected = applyEnvToForm(file.name, parsedKV, customKV, customRaw);
+        const { parsedKV, customKV, customRaw, interpolated } = parseEnvContent(text);
+        const rejected = applyEnvToForm(file.name, parsedKV, customKV, customRaw, interpolated);
         if (rejected.length) {
-          showToast(`Loaded ${file.name}, but skipped ${rejected.join(', ')}: the value contains a line break (or, in MONGO_URI, invalid percent-encoding), which these fields cannot hold. Enter it again in the form.`, false);
+          showToast(`Loaded ${file.name}, but skipped ${rejected.join(', ')}: the value contains a line break, a $ variable reference or (in MONGO_URI) invalid percent-encoding, which these fields cannot hold. Enter it again in the form.`, false);
         } else {
           showToast(`Successfully loaded configuration from ${file.name}!`);
         }
