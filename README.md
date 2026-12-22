@@ -215,7 +215,7 @@ Before starting, check two lines of that `.env`:
 Start it without the app and Compose variables exported in your shell (such as `MONGO_URI`, `COMPOSE_PROJECT_NAME` or `VULCANOCRAFT_IMAGE`): they take precedence over `.env`. This POSIX-shell helper (bash, zsh) runs `docker compose` in a subshell without them and keeps your Docker settings (`DOCKER_HOST`, `DOCKER_CONTEXT`, TLS):
 
 ```bash
-vcp() ( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=|VULC?ANOCRAFT_IMAGE=)' | cut -d= -f1); docker compose "$@" )
+vcp() ( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=|VULC?ANOCRAFT_IMAGE=)' | cut -d= -f1) || exit 1; docker compose "$@" )
 vcp pull app cron && vcp up -d
 ```
 

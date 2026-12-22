@@ -259,12 +259,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // Runs a preview command in a subshell without app/Compose variables and
+  // image selectors from the user's shell (they would override .env); Docker
+  // settings such as DOCKER_CONTEXT stay. Stops if a variable cannot be
+  // removed (for example a readonly one).
+  function previewCmd(cmd) {
+    return `( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=|VULC?ANOCRAFT_IMAGE=)' | cut -d= -f1) || exit 1; ${cmd} )`;
+  }
+
   function getPullCmd() {
     if (previewContext) {
-      // Subshell without app/Compose variables and image selectors from the
-      // user's shell (they would override .env); Docker settings such as
-      // DOCKER_CONTEXT stay.
-      return `( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=|VULC?ANOCRAFT_IMAGE=)' | cut -d= -f1); docker compose pull app cron && docker compose up -d )`;
+      return previewCmd('docker compose pull app cron && docker compose up -d');
     }
     return PULL_CMD;
   }
@@ -362,17 +367,26 @@ document.addEventListener('DOMContentLoaded', () => {
         ${getStackStartStep(port, false)}
         <li class="mb-3">
           <strong>Create Initial Admin Account:</strong>
-          <div class="bg-black text-white p-2 rounded mt-2 font-monospace fs-7 d-flex justify-content-between align-items-center border border-secondary">
-            <code>docker compose exec app python create_admin.py</code>
-            <button class="btn btn-sm btn-outline-warning border-0 btn-copy-cmd" data-cmd="docker compose exec app python create_admin.py" title="Copy command">
-              <i class="fa-solid fa-copy"></i>
-            </button>
-          </div>
+          ${cmdBlock(previewContext ? previewCmd('docker compose exec app python create_admin.py') : 'docker compose exec app python create_admin.py')}
         </li>
-        <li>
-          <strong>Access Application:</strong> Open browser at <a href="http://localhost:${port}" target="_blank" class="text-info fw-bold text-decoration-none">http://localhost:${port}</a>.
-        </li>
+        ${getAccessStep(port)}
       </ol>`;
+  }
+
+  function getAccessStep(port) {
+    const link = `<a href="http://localhost:${port}" target="_blank" class="text-info fw-bold text-decoration-none">http://localhost:${port}</a>`;
+    if (previewContext) {
+      // Browsers share localhost cookies across ports: a normal window would
+      // send a live login cookie to the PR's code.
+      return `
+        <li>
+          <strong>Access Application:</strong> Open ${link} in a <strong>private window</strong> or another browser profile, not a normal tab: browsers share <code>localhost</code> cookies across ports, so a normal window would send your live login cookie to this PR's code.
+        </li>`;
+    }
+    return `
+        <li>
+          <strong>Access Application:</strong> Open browser at ${link}.
+        </li>`;
   }
 
   function getLocalInstructions(port) {
@@ -410,9 +424,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </li>
         ${getSetupStep()}
         ${getStackStartStep(port, true)}
-        <li>
-          <strong>Access Application:</strong> Open browser at <a href="http://localhost:${port}" target="_blank" class="text-info fw-bold text-decoration-none">http://localhost:${port}</a>.
-        </li>
+        ${getAccessStep(port)}
       </ol>`;
   }
 
@@ -453,28 +465,38 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Writes a form value so Compose reads it back unchanged: bare when safe,
+  // else single quotes (no interpolation), else double quotes when nothing
+  // inside them is special.
+  function envValue(value) {
+    const text = String(value);
+    if (/^[A-Za-z0-9_.\/:@,+=%?&-]*$/.test(text)) return text;
+    if (!text.includes("'")) return `'${text}'`;
+    return /[$"\\`]/.test(text) ? text : `"${text}"`;
+  }
+
   function buildMongoSection(user, pass, dbName, mongoUri) {
     return `# MongoDB Database Config\n` +
-      `MONGO_ROOT_USERNAME=${user}\n` +
-      `MONGO_ROOT_PASSWORD=${pass}\n` +
-      `MONGO_DB_NAME=${dbName}\n` +
-      `MONGO_URI=${mongoUri}\n` +
-      `MONGO_BACKUP_URI=${mongoUri}\n\n`;
+      `MONGO_ROOT_USERNAME=${envValue(user)}\n` +
+      `MONGO_ROOT_PASSWORD=${envValue(pass)}\n` +
+      `MONGO_DB_NAME=${envValue(dbName)}\n` +
+      `MONGO_URI=${envValue(mongoUri)}\n` +
+      `MONGO_BACKUP_URI=${envValue(mongoUri)}\n\n`;
   }
 
   function buildWebserverSection(flaskKey, adminPass) {
     return `# Webserver & Security\n` +
       `FLASK_SECRET_KEY=${flaskKey}\n` +
-      `ADMIN_DEFAULT_PASSWORD=${adminPass}\n\n`;
+      `ADMIN_DEFAULT_PASSWORD=${envValue(adminPass)}\n\n`;
   }
 
   function buildApiSection(cfKey, ghToken) {
     let text = cfKey ?
-      `# API Integration Key\nCURSEFORGE_API_KEY=${cfKey}\n\n` :
+      `# API Integration Key\nCURSEFORGE_API_KEY=${envValue(cfKey)}\n\n` :
       `# CURSEFORGE_API_KEY=\n\n`;
 
     text += ghToken ?
-      `# GitHub Access Token (Prevents rate-limiting for update checks)\nGITHUB_TOKEN=${ghToken}\n\n` :
+      `# GitHub Access Token (Prevents rate-limiting for update checks)\nGITHUB_TOKEN=${envValue(ghToken)}\n\n` :
       `# GITHUB_TOKEN=\n\n`;
 
     return text;
