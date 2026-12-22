@@ -116,6 +116,29 @@ document.addEventListener('DOMContentLoaded', () => {
     return result;
   }
 
+  // Decodes a quoted .env value the way Compose does, or returns null when
+  // the value is not quoted or never closes. Single quotes only escape the
+  // quote itself; double quotes also decode \\, \n and \t, and $$ is a $.
+  function readQuoted(val) {
+    const quote = val[0];
+    if (quote !== '"' && quote !== "'") return null;
+    let out = '';
+    for (let i = 1; i < val.length; i++) {
+      const ch = val[i];
+      if (ch === quote) return quote === '"' ? out.replace(/\$\$/g, '$') : out;
+      if (ch === '\\' && i + 1 < val.length) {
+        const next = val[i + 1];
+        if (next === quote) { out += next; i++; continue; }
+        if (quote === '"') {
+          const decoded = { '\\': '\\', n: '\n', t: '\t' }[next];
+          if (decoded !== undefined) { out += decoded; i++; continue; }
+        }
+      }
+      out += ch;
+    }
+    return null;
+  }
+
   function parseEnvContent(text) {
     const lines = text.split(/\r?\n/);
     const parsedKV = {};
@@ -133,15 +156,10 @@ document.addEventListener('DOMContentLoaded', () => {
       let val = trimmed.substring(eqIdx + 1).trim();
       const rawVal = val;
 
-      // Read the value as Compose does: a quoted value ends at its closing
-      // quote; in an unquoted value, " #" starts a comment.
-      const quote = val[0];
-      const close = (quote === '"' || quote === "'") ? val.indexOf(quote, 1) : -1;
-      if (close > 0) {
-        val = val.substring(1, close);
-      } else {
-        val = val.replace(/\s+#.*$/, '');
-      }
+      // Read the value as Compose does: a quoted value ends at its first
+      // unescaped closing quote; in an unquoted value, " #" starts a comment.
+      const quoted = readQuoted(val);
+      val = quoted !== null ? quoted : val.replace(/\s+#.*$/, '');
 
       parsedKV[key] = val;
       if (!standardKeys.has(key)) {
@@ -264,7 +282,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // settings such as DOCKER_CONTEXT stay. Stops if a variable cannot be
   // removed (for example a readonly one).
   function previewCmd(cmd) {
-    return `( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=|VULC?ANOCRAFT_IMAGE=)' | cut -d= -f1) || exit 1; ${cmd} )`;
+    return `( unset COMPOSE_PROJECT_NAME $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=|VULC?ANOCRAFT_IMAGE=)' | cut -d= -f1) || exit 1; ${cmd} )`;
   }
 
   function getPullCmd() {
@@ -355,7 +373,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <strong>Start Stack:</strong>
           ${getImageModeToggle()}
           <p class="fs-7 text-secondary mt-2 mb-1">${intro}</p>
-          ${cmdBlock(pull ? getPullCmd() : BUILD_CMD)}
+          ${cmdBlock(pull ? getPullCmd() : (previewContext ? previewCmd(BUILD_CMD) : BUILD_CMD))}
         </li>`;
   }
 
@@ -470,7 +488,9 @@ document.addEventListener('DOMContentLoaded', () => {
   function envValue(value) {
     const text = String(value);
     if (/^[A-Za-z0-9_.\/:@,+=%?&-]*$/.test(text)) return text;
-    if (!text.includes("'")) return `'${text}'`;
+    // Compose reads \' inside single quotes as an escaped quote, so any
+    // backslash goes to the double-quoted form.
+    if (!/['\\]/.test(text)) return `'${text}'`;
     // Double quotes with Compose's escapes: \\ and \" , and $$ for $.
     return `"${text.replace(/[\\"$]/g, ch => (ch === '$' ? '$$' : `\\${ch}`))}"`;
   }

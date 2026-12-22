@@ -84,7 +84,7 @@ jobs:
           Linux/macOS (bash):
 
           ```bash
-          ( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1) || exit 1; export VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__; docker compose pull app cron && docker compose up -d )
+          ( unset COMPOSE_PROJECT_NAME $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1) || exit 1; export VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__; docker compose pull app cron && docker compose up -d )
           ```
 
           Windows (PowerShell):
@@ -98,7 +98,7 @@ jobs:
           Then open **http://localhost:8000** (or the port in `VULCANOCRAFT_PORT`) in a private window. One-time admin account, again without your shell's variables:
 
           ```bash
-          ( unset $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1) || exit 1; docker compose exec app python create_admin.py )
+          ( unset COMPOSE_PROJECT_NAME $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1) || exit 1; docker compose exec app python create_admin.py )
           ```
 
           ```powershell
