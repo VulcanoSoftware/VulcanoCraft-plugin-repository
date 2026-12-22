@@ -190,11 +190,36 @@ The published image lives at `ghcr.io/vulcanosoftware/vulcanocraft-plugin-reposi
 
 #### Testing a pull request preview image
 
-Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. Point `VULCANOCRAFT_IMAGE` at the preview tag and start the stack with the compose file from `main` (no clone needed):
+Every commit on a pull request also builds a preview image (`linux/amd64`), published to GHCR under a tag pinned to that commit: `pr-<PR number>-<commit>`. The preview comment on the pull request has the exact tag and a link to the PR's preview config generator.
+
+The safest place for a preview is another machine, or this one with your live installation stopped first (`docker compose stop` in its folder). To run a preview next to a live installation:
+
+- Use a new, empty folder outside any installation: Compose searches parent folders for a `docker-compose.yml`.
+- Use a freshly generated `.env` from the PR's preview config generator, never a copy of your live `.env` (its database settings and secret key would give the PR's code access to your live data). That `.env` sets its own `COMPOSE_PROJECT_NAME`, keeps the preview image for later commands, and sets `VULCANOCRAFT_PORT` to the generator's *Application port*: pick one other than your live port.
+- Take the compose file from the PR itself. These steps are written for compose files from after this change (they read `VULCANOCRAFT_PORT` and run `cron` from the image when the folder has no code). An older pull request's compose file can differ (another port, mounts that expect a full checkout), so update such a branch with `main` first, or test it in a full checkout of that branch with the live installation stopped.
+- Open the preview in a private window or another browser profile. Browsers share the cookies of `localhost` across ports, so a normal window would send your live login cookie to the PR's code.
 
 ```bash
-VULCANOCRAFT_IMAGE=ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:pr-154-f7209a6 docker compose pull app cron && docker compose up -d
+PR=171   # the pull request number
+mkdir ~/vulcanocraft-pr-$PR && cd ~/vulcanocraft-pr-$PR
+curl -sLO https://raw.githubusercontent.com/VulcanoSoftware/VulcanoCraft-plugin-repository/refs/pull/$PR/head/docker-compose.yml
+# Then save the generator's "Download .env" file into this folder.
 ```
+
+Before starting, check two lines of that `.env`:
+
+- `COMPOSE_PROJECT_NAME` must not be the name of an existing project, running or stopped: compare with `docker compose ls -a`, and pick another name in `.env` if it is taken.
+- Both image lines (`VULCANOCRAFT_IMAGE`, `VULANOCRAFT_IMAGE`) must show the tag from the preview comment. The generator is refreshed shortly after the comment, so a `.env` downloaded right after a new commit can still hold the previous tag; download it again, or correct both lines.
+- `FLASK_SECRET_KEY` must be your own random value. A `.env` reused from an older preview can still hold a published example key; download a fresh `.env` or replace the key (for example with `openssl rand -hex 32`).
+
+Start it without the app and Compose variables exported in your shell (such as `MONGO_URI`, `COMPOSE_PROJECT_NAME` or `VULCANOCRAFT_IMAGE`): they take precedence over `.env`. This POSIX-shell helper (bash, zsh) runs `docker compose` in a subshell without them and keeps your Docker settings (`DOCKER_HOST`, `DOCKER_CONTEXT`, TLS):
+
+```bash
+vcp() ( unset COMPOSE_PROJECT_NAME $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=|VULC?ANOCRAFT_IMAGE=)' | cut -d= -f1) || exit 1; docker compose "$@" )
+vcp pull app cron && vcp up -d
+```
+
+Use it for later commands in that folder too, such as the admin account: `vcp exec app python create_admin.py` (likewise `vcp logs` and `vcp down`). The image comes from the two image lines of `.env`; `VULANOCRAFT_IMAGE` is the old cron-only spelling and still pins cron, so keep both on the same tag.
 
 This works for pull requests from forks too: the comment workflow runs in the base repository, loads the artifact built by the fork's preview build, and pushes it to GHCR under the same `pr-<PR number>-<commit>` tag. The preview comment on the pull request always contains the exact tag and ready-to-run start commands for both bash and PowerShell.
 
@@ -202,6 +227,12 @@ This works for pull requests from forks too: the comment workflow runs in the ba
 
 ```bash
 docker compose exec app python create_admin.py
+```
+
+The script asks you to choose the admin password (typed twice, not shown). Leave it empty to use `ADMIN_DEFAULT_PASSWORD` from your `.env` instead; the output always tells you which one applies. The container reads `.env` when it is created: after changing `ADMIN_DEFAULT_PASSWORD`, run `docker compose up -d` first (it recreates the app container), or simply type the new password at the prompt. If neither is set, nothing is changed (there is no built-in default password). Forgot the password? Set a new one with:
+
+```bash
+docker compose exec app python create_admin.py --reset
 ```
 
 4. Open the web interface:
@@ -373,8 +404,9 @@ More details about roles and permissions can be found in `ADMIN_ROLES.md`.
 - `GET /auth-status` – Check authentication status
 - `GET /registration-status` – Check if registration is enabled
 - `GET /admin/users` – Get all users (admin)
-- `DELETE /admin/users/<username>` – Delete a user (admin)
-- `POST /admin/users/<username>/role` – Change a user's role (admin)
+- `DELETE /admin/users/<username>?id=<id>` – Delete a user (admin). `id` is the user's `id` from `GET /admin/users`, passed back unchanged.
+- `POST /admin/users/<username>/role` – Change a user's role (admin). JSON body: `{"role": "...", "id": "<id from GET /admin/users>"}`.
+  Both answer 400 without a valid `id`, and 409 when that account no longer matches (deleted, or the name registered again): reload the list and select the user again.
 - `GET /admin/plugins` – Get all plugins (admin)
 - `DELETE /admin/plugins/<path:url>` – Delete a plugin (admin)
 - `GET /admin/beta/prs` – Get open pull requests for beta updates (admin)

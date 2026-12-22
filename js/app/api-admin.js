@@ -46,16 +46,19 @@ class ApiAdmin {
         return this._fetch(query ? `/admin/users?${query}` : '/admin/users');
     }
 
-    updateUserRole(username, role) {
+    // id: the account id from getUsers(), so the change only applies to
+    // the account that was shown (not a new one with the same name).
+    updateUserRole(username, role, id) {
         return this._fetch(`/admin/users/${username}/role`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ role }),
+            body: JSON.stringify({ role, id }),
         });
     }
 
-    deleteUser(username) {
-        return this._fetch(`/admin/users/${username}`, { method: 'DELETE' });
+    deleteUser(username, id) {
+        const query = new URLSearchParams({ id: id || '' }).toString();
+        return this._fetch(`/admin/users/${username}?${query}`, { method: 'DELETE' });
     }
 
     getCategories() {

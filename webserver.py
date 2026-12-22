@@ -19,7 +19,10 @@ from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHas
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from pymongo import MongoClient
+from pymongo.errors import DuplicateKeyError
 from bson.json_util import dumps as bson_dumps, loads as bson_loads
+from bson import ObjectId, Int64
+from bson.json_util import CANONICAL_JSON_OPTIONS
 
 app = Flask(__name__)
 
@@ -324,18 +327,6 @@ def load_users():
     except Exception:
         return []
     
-def save_users(users):
-    """Sla gebruikers op"""
-    try:
-        if not isinstance(users, list):
-            return False
-        db.users.delete_many({})
-        if users:
-            db.users.insert_many(users)
-        return True
-    except Exception:
-        return False
-
 def sanitize_str(val):
     """Ensure value is strictly a string to prevent NoSQL injection."""
     if not isinstance(val, str):
@@ -1091,23 +1082,21 @@ def register():
         if not username or not password:
             return jsonify({'error': 'Gebruikersnaam en wachtwoord zijn vereist'}), 400
         
-        users = load_users()
-        
         # Check of gebruiker al bestaat
-        if any(u['username'] == username for u in users):
+        if db.users.find_one({'username': username}, {'_id': 1}):
             return jsonify({'error': 'Gebruikersnaam bestaat al'}), 400
-        
-        # Voeg nieuwe gebruiker toe
-        users.append({
-            'username': username,
-            'password': hash_password(password),
-            'role': 'user'
-        })
-        
-        if save_users(users):
-            return jsonify({'success': True})
-        else:
-            return jsonify({'error': 'Fout bij opslaan'}), 500
+
+        # Voeg alleen de nieuwe gebruiker toe; de rest van de lijst blijft
+        # onaangeroerd (de unieke index vangt een gelijktijdige dubbele naam).
+        try:
+            db.users.insert_one({
+                'username': username,
+                'password': hash_password(password),
+                'role': 'user'
+            })
+        except DuplicateKeyError:
+            return jsonify({'error': 'Gebruikersnaam bestaat al'}), 400
+        return jsonify({'success': True})
             
     except Exception as e:
         _log_exception('API-actie', e)
@@ -1134,7 +1123,10 @@ def login():
             if is_valid:
                 if needs_rehash:
                     new_hash = hash_password(password)
-                    db.users.update_one({"username": username}, {"$set": {"password": new_hash}})
+                    # Only replace the hash that was just verified, so a
+                    # password changed in the meantime is never overwritten.
+                    db.users.update_one({"username": username, "password": user.get('password')},
+                                        {"$set": {"password": new_hash}})
                 session['user'] = user['username']
                 return jsonify({'success': True, 'language': user.get('language', 'nl')})
 
@@ -1176,7 +1168,12 @@ def change_password():
 
         # Update het wachtwoord met nieuw Argon2 hash
         new_hash = hash_password(new_password)
-        result = db.users.update_one({"username": user['username']}, {"$set": {"password": new_hash}})
+        # Match the hash the old password was checked against: if the
+        # password changed in the meantime, nothing is overwritten.
+        result = db.users.update_one({"username": user['username'], "password": user.get('password')},
+                                     {"$set": {"password": new_hash}})
+        if result.matched_count == 0:
+            return jsonify({'error': 'Je wachtwoord is intussen gewijzigd. Probeer het opnieuw.'}), 409
         if result.modified_count > 0 or result.matched_count > 0:
             return jsonify({'success': True, 'message': 'Wachtwoord succesvol gewijzigd'})
         else:
@@ -1907,7 +1904,9 @@ def admin_login():
                 return jsonify({'error': 'Dit account heeft geen beheerdersrechten (admin/co-admin)'}), 403
             if needs_rehash:
                 new_hash = hash_password(password)
-                db.users.update_one({"username": username}, {"$set": {"password": new_hash}})
+                # Only replace the hash that was just verified.
+                db.users.update_one({"username": username, "password": user.get('password')},
+                                    {"$set": {"password": new_hash}})
             session['user'] = username
             return jsonify({'success': True, 'role': user.get('role')})
 
@@ -1933,9 +1932,12 @@ def admin_check_session():
 @require_co_admin
 def admin_get_users():
     """Haal alle gebruikers op met optionele paginering en zoekfunctie"""
-    users = load_users()
+    # Read each account with its id in one query (never the password): the
+    # id lets role changes and deletes target the exact account shown here,
+    # not a later account that reuses the username.
+    users = list(db.users.find({}, {'password': 0}))
     plugins = load_plugins()
-    
+
     search = request.args.get('search', '').strip().lower()
 
     user_data = []
@@ -1946,6 +1948,10 @@ def admin_get_users():
         plugin_count = len([p for p in plugins if p.get('owner') == uname])
         user_data.append({
             'username': uname,
+            # Canonical Extended JSON keeps the exact BSON type of the id
+            # (ObjectId, or the string/int/long/double id of an account
+            # restored from an older backup).
+            'id': bson_dumps(u['_id'], json_options=CANONICAL_JSON_OPTIONS),
             'role': u.get('role', 'user'),
             'plugin_count': plugin_count,
             'discord_webhook_url': u.get('discord_webhook_url', ''),
@@ -2090,19 +2096,66 @@ def admin_delete_category(name):
         return jsonify({'success': True, 'deleted_plugins_count': result.deleted_count})
     return jsonify({'error': 'Fout bij opslaan'}), 500
 
+def _bson_id_type(value):
+    """The BSON type alias of a plain id value, or None for anything else
+    (query operators, regexes, lists, booleans, null)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, ObjectId):
+        return 'objectId'
+    if isinstance(value, str):
+        return 'string'
+    if isinstance(value, int) and not -2**63 <= value < 2**63:
+        return None  # outside the BSON integer range
+    if isinstance(value, Int64):
+        return 'long'
+    if isinstance(value, int):
+        # PyMongo stores a Python int as int32 when it fits, else as int64.
+        return 'int' if -2**31 <= value < 2**31 else 'long'
+    if isinstance(value, float):
+        return 'double'
+    return None
+
+
+def _selected_user_filter(username, user_id):
+    """Filter for the account the admin selected: its name and its id.
+
+    user_id is the canonical Extended JSON id from /admin/users, so the id
+    keeps its exact BSON type: {"$oid": ...} for an ObjectId, a string, or
+    {"$numberInt"/"$numberLong"/"$numberDouble": ...} for an account
+    restored from an older backup. The filter checks that type too, because
+    MongoDB compares numbers by value (42 would also match 42.0). Returns
+    None for a missing or malformed id. With the id in the filter a stale
+    selection (the account was deleted and the name registered again)
+    matches nothing instead of hitting the new account."""
+    if not isinstance(user_id, str) or not user_id:
+        return None
+    try:
+        value = bson_loads(user_id, json_options=CANONICAL_JSON_OPTIONS)
+    except Exception:  # malformed JSON or Extended JSON
+        return None
+    id_type = _bson_id_type(value)
+    if id_type is None:
+        return None
+    return {'username': username, '_id': {'$eq': value, '$type': id_type}}
+
 @app.route('/admin/users/<username>', methods=['DELETE'])
 @require_admin
 def admin_delete_user(username):
     """Verwijder gebruiker"""
     if username == 'admin':
         return jsonify({'error': 'Admin kan niet verwijderd worden'}), 400
-        
-    users = load_users()
-    users = [u for u in users if u['username'] != username]
-    
-    if save_users(users):
-        return jsonify({'success': True})
-    return jsonify({'error': 'Fout bij verwijderen'}), 500
+
+    selected = _selected_user_filter(username, request.args.get('id'))
+    if selected is None:
+        return jsonify({'error': 'Ongeldige gebruiker'}), 400
+    try:
+        result = db.users.delete_one(selected)
+    except Exception:
+        return jsonify({'error': 'Fout bij verwijderen'}), 500
+    if result.deleted_count == 0:
+        return jsonify({'error': 'Gebruiker niet gevonden of intussen gewijzigd; laad de lijst opnieuw'}), 409
+    return jsonify({'success': True})
 
 @app.route('/admin/settings', methods=['GET'])
 @require_admin
@@ -2123,23 +2176,22 @@ def admin_update_settings():
 @require_admin
 def admin_change_role(username):
     """Wijzig gebruikersrol"""
-    data = request.get_json()
+    data = request.get_json() or {}
     new_role = data.get('role')
-    
+
     if new_role not in ['user', 'co-admin', 'admin']:
         return jsonify({'error': 'Ongeldige rol'}), 400
-    
-    users = load_users()
-    user = next((u for u in users if u['username'] == username), None)
-    
-    if not user:
-        return jsonify({'error': 'Gebruiker niet gevonden'}), 404
-    
-    user['role'] = new_role
-    
-    if save_users(users):
-        return jsonify({'success': True})
-    return jsonify({'error': 'Fout bij opslaan'}), 500
+
+    selected = _selected_user_filter(username, data.get('id'))
+    if selected is None:
+        return jsonify({'error': 'Ongeldige gebruiker'}), 400
+    try:
+        result = db.users.update_one(selected, {'$set': {'role': new_role}})
+    except Exception:
+        return jsonify({'error': 'Fout bij opslaan'}), 500
+    if result.matched_count == 0:
+        return jsonify({'error': 'Gebruiker niet gevonden of intussen gewijzigd; laad de lijst opnieuw'}), 409
+    return jsonify({'success': True})
 
 @app.route('/admin/plugins', methods=['GET'])
 @require_co_admin

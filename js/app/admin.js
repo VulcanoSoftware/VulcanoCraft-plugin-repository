@@ -616,7 +616,7 @@ class AdminPage {
         const username = selectElement.dataset.username;
         const newRole = selectElement.value;
         try {
-            await ApiAdmin.updateUserRole(username, newRole);
+            await ApiAdmin.updateUserRole(username, newRole, selectElement.dataset.userId);
             this._loadUsers();
         } catch (error) {
             await showAlertModal(i18n.t('error.change_role'), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
@@ -635,7 +635,7 @@ class AdminPage {
 
         if (confirmed) {
             try {
-                await ApiAdmin.deleteUser(username);
+                await ApiAdmin.deleteUser(username, button.dataset.userId);
                 this._loadUsers();
             } catch (error) {
                 await showAlertModal(i18n.t('error.delete_user'), i18n.t('common.error'), 'fas fa-exclamation-triangle text-danger');
@@ -1185,8 +1185,8 @@ class AdminPage {
                         <div>${webhookBadge}</div>
                         ${webhookUrl ? `<div class="small text-muted text-truncate mb-2" style="font-size: 0.75rem;" title="${webhookUrl}">${webhookUrl}</div>` : ''}
                         ${canEdit ? `
-                            <select class="form-select form-select-sm mb-2 user-role-select" data-username="${user.username}">${roleOptions}</select>
-                            <button class="btn btn-danger btn-sm delete-user-btn" data-username="${user.username}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
+                            <select class="form-select form-select-sm mb-2 user-role-select" data-username="${user.username}" data-user-id="${escapeHtml(user.id)}">${roleOptions}</select>
+                            <button class="btn btn-danger btn-sm delete-user-btn" data-username="${user.username}" data-user-id="${escapeHtml(user.id)}"><i class="fas fa-trash me-1"></i>${i18n.t('common.delete')}</button>
                         ` : ''}
                     </div>
                 </div>

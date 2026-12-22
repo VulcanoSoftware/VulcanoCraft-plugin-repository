@@ -69,29 +69,41 @@ jobs:
 
           To test this exact build you need three things in one folder: `docker-compose.yml`, `.env` and the preview image (pulled in the last step).
 
-          **`docker-compose.yml`** — skip if you already have one (e.g. from a clone or an earlier test). Otherwise grab it from this PR's branch:
+          > ⚠️ Use a new, empty folder (or one from an earlier preview test), **not** the folder of a running installation, and a **freshly generated** `.env` (do not import your live `.env`: its database settings and secret key would give this PR's code access to your live data). The generated `.env` gives the preview its own Compose project (`COMPOSE_PROJECT_NAME`), keeps the preview image for later `docker compose` commands, and has `VULCANOCRAFT_PORT` (the generator's *Application port*) to pick another port if 8000 is in use. Open the preview in a private window or another browser profile: browsers share `localhost` cookies across ports, so a normal window would send your live login cookie to this PR's code. The commands below run Compose without the app and Compose variables exported in your shell, which would otherwise take precedence over `.env`; Docker settings such as `DOCKER_HOST` or `DOCKER_CONTEXT` are kept.
+
+          **`docker-compose.yml`** — skip if this test folder already has one. Otherwise grab it from this PR's branch:
 
           ```bash
           curl -sLO __COMPOSE_URL__
           ```
 
-          **`.env`** — skip if you already have one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR).
+          **`.env`** — skip if this test folder already has one. Otherwise open the [preview config generator for this PR](__PAGES_URL__) and click **Download .env** into this folder (refreshed after every commit of this PR).
 
           **Start the stack** (pulls the preview image `__IMAGE__:__TAG__` straight from GHCR):
 
           Linux/macOS (bash):
 
           ```bash
-          VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose pull app cron && VULANOCRAFT_IMAGE=__IMAGE__:__TAG__ docker compose up -d
+          ( unset COMPOSE_PROJECT_NAME $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1) || exit 1; export VULCANOCRAFT_IMAGE=__IMAGE__:__TAG__ VULANOCRAFT_IMAGE=__IMAGE__:__TAG__; docker compose pull app cron && docker compose up -d )
           ```
 
           Windows (PowerShell):
 
           ```powershell
-          $env:VULANOCRAFT_IMAGE="__IMAGE__:__TAG__"; docker compose pull app cron; docker compose up -d
+          powershell -NoProfile -Command { param($img) Get-ChildItem Env: | Where-Object Name -Match '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|GITHUB_TOKEN$|VULCANOCRAFT_PORT$|ENABLE_BACKUPS$|BACKUP_)' | ForEach-Object { Remove-Item "Env:$($_.Name)" }; $env:VULCANOCRAFT_IMAGE = $img; $env:VULANOCRAFT_IMAGE = $img; docker compose pull app cron; if ($LASTEXITCODE -eq 0) { docker compose up -d } } -args "__IMAGE__:__TAG__"
           ```
 
-          Then open **http://localhost:8000** (one-time admin account: `docker compose exec app python create_admin.py`).
+          (Runs in a child process, so your own window keeps its variables.)
+
+          Then open **http://localhost:8000** (or the port in `VULCANOCRAFT_PORT`) in a private window. One-time admin account, again without your shell's variables:
+
+          ```bash
+          ( unset COMPOSE_PROJECT_NAME $(env | grep -E '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|BACKUP_|GITHUB_TOKEN=|VULCANOCRAFT_PORT=|ENABLE_BACKUPS=)' | cut -d= -f1) || exit 1; docker compose exec app python create_admin.py )
+          ```
+
+          ```powershell
+          powershell -NoProfile -Command { Get-ChildItem Env: | Where-Object Name -Match '^(MONGO_|COMPOSE_|FLASK_|ADMIN_|CURSEFORGE_|GITHUB_TOKEN$|VULCANOCRAFT_PORT$|ENABLE_BACKUPS$|BACKUP_)' | ForEach-Object { Remove-Item "Env:$($_.Name)" }; docker compose exec app python create_admin.py }
+          ```
           EOF
 
           sed -i 's|__TAG__|'"$TAG"'|g; s|__SHORT_SHA__|'"$SHORT_SHA"'|g; s|__IMAGE__|'"$IMAGE"'|g; s|__PAGES_URL__|'"$PAGES_URL"'|g; s|__COMPOSE_URL__|'"$COMPOSE_URL"'|g' /tmp/preview-comment.md

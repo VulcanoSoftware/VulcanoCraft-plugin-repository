@@ -4,11 +4,14 @@ services:
     # Published by GitHub Actions (linux/amd64 + linux/arm64). Run
     # `docker compose pull app` to use the prebuilt image, or
     # `docker compose build app` to build it locally. Set VULCANOCRAFT_IMAGE
-    # to test a PR preview tag instead.
+    # to test a PR preview tag instead (cron follows it unless VULANOCRAFT_IMAGE
+    # pins cron). The app never reads that old cron-only misspelling, so a
+    # leftover value cannot switch the app's image.
     image: ${VULCANOCRAFT_IMAGE:-ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest}
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      # VULCANOCRAFT_PORT: host port, e.g. for a preview next to a running install.
+      - "${VULCANOCRAFT_PORT:-8000}:8000"
     volumes:
       - ./:/host
     environment:
@@ -53,7 +56,9 @@ services:
         max-file: "3"
 
   cron:
-    image: ${VULANOCRAFT_IMAGE:-ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest}
+    # VULANOCRAFT_IMAGE is the old cron-only selector and stays first, so an
+    # existing cron pin is kept; preview .env files set both to the same tag.
+    image: ${VULANOCRAFT_IMAGE:-${VULCANOCRAFT_IMAGE:-ghcr.io/vulcanosoftware/vulcanocraft-plugin-repository:latest}}
     # Draai de code uit de hostmap als die bestaat (de in-app update
     # synchroniseert naar ./), zodat cron niet op een verouderde
     # image-versie blijft draaien. In de no-clone-flow bestaat er geen
