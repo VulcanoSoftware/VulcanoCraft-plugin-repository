@@ -214,6 +214,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function applyEnvToForm(fileName, parsedKV, customKV, customRaw) {
+    // Form fields are single-line, so a standard value that decodes to a line
+    // break cannot be kept as it is: skip it rather than change it silently.
+    const rejected = Object.keys(parsedKV).filter(k => standardKeys.has(k) && /[\r\n]/.test(parsedKV[k]));
+    rejected.forEach(k => { delete parsedKV[k]; });
     customEnvVars = { ...customKV };
     customEnvRaw = { ...customRaw };
     // VULCANOCRAFT_PORT is the Compose host port; the local run keeps port 5000.
@@ -236,6 +240,7 @@ document.addEventListener('DOMContentLoaded', () => {
     elements.uploadStatusBadge.classList.remove('d-none');
 
     renderEnv();
+    return rejected;
   }
 
   function handleFileRead(file) {
@@ -245,8 +250,12 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const text = e.target.result;
         const { parsedKV, customKV, customRaw } = parseEnvContent(text);
-        applyEnvToForm(file.name, parsedKV, customKV, customRaw);
-        showToast(`Successfully loaded configuration from ${file.name}!`);
+        const rejected = applyEnvToForm(file.name, parsedKV, customKV, customRaw);
+        if (rejected.length) {
+          showToast(`Loaded ${file.name}, but skipped ${rejected.join(', ')}: the value contains a line break, which these fields cannot hold. Enter it again in the form.`, false);
+        } else {
+          showToast(`Successfully loaded configuration from ${file.name}!`);
+        }
       } catch (err) {
         showToast('Error reading .env file format', false);
       }
@@ -292,7 +301,14 @@ document.addEventListener('DOMContentLoaded', () => {
     return PULL_CMD;
   }
 
+  // A PR preview tests the published PR image, so it always pulls: a local
+  // build would come from whatever checkout is at hand, under the PR's tag.
+  function usePrebuiltImage() {
+    return Boolean(previewContext) || currentImageMode === 'pull';
+  }
+
   function getImageModeToggle() {
+    if (previewContext) return '';
     const pullActive = currentImageMode === 'pull';
     return `
           <div class="btn-group btn-group-sm mt-2" role="group" aria-label="Choose image source">
@@ -317,7 +333,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getSetupStep() {
-    if (currentImageMode === 'pull') {
+    if (usePrebuiltImage()) {
       return `
         <li class="mb-3">
           <strong>Prepare a Folder (no clone needed):</strong> Create a new, empty folder. Click <code class="text-success">Download .env</code> above and place the <code>.env</code> file in it, then add the stack definition to the same folder:
@@ -354,7 +370,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getStackStartStep(port, isArm64) {
-    const pull = currentImageMode === 'pull';
+    const pull = usePrebuiltImage();
     let intro;
     if (pull && previewContext) {
       intro = `This is the preview generator for <strong>PR #${previewContext.pr}</strong>: the <code>.env</code> you download here already points at this PR's own preview image <code>${previewContext.image}:${previewContext.tag}</code> (its latest commit). The command below is for a POSIX shell (bash, zsh); it leaves out app and Compose variables exported in your shell, which would override the <code>.env</code>, and keeps your Docker settings. In PowerShell, use the command from the PR comment. In the folder with your <code>.env</code> and <code>docker-compose.yml</code>, pull the image and launch Flask WSGI (${port}), MongoDB, cron, and optional backups:`;
@@ -373,7 +389,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <strong>Start Stack:</strong>
           ${getImageModeToggle()}
           <p class="fs-7 text-secondary mt-2 mb-1">${intro}</p>
-          ${cmdBlock(pull ? getPullCmd() : (previewContext ? previewCmd(BUILD_CMD) : BUILD_CMD))}
+          ${cmdBlock(pull ? getPullCmd() : BUILD_CMD)}
         </li>`;
   }
 
