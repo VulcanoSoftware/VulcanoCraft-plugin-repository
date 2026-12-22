@@ -1132,6 +1132,11 @@ a.change-meta-link:hover {
     color: #94a3b8 !important;
 }
 
+/* Soft light panel inside a modal */
+.ap-soft {
+  background: #f8fafc;
+}
+
 /* Muted text follows the surface it sits on: each surface sets
    --muted-text-color and the nearest one wins. The page background is dark,
    so the default is light. */

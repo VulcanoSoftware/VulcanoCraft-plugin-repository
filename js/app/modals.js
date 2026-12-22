@@ -99,7 +99,7 @@ function ensurePinVersionModalExists() {
                         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body p-4">
-                        <div class="mb-3 p-3 rounded-3 border d-flex align-items-center gap-3 shadow-sm" style="background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);">
+                        <div class="mb-3 p-3 rounded-3 border d-flex align-items-center gap-3 shadow-sm ap-soft">
                             <img id="pinModalPluginIcon" src="images/server-icon.png" class="plugin-icon flex-shrink-0" style="width: 52px; height: 52px; object-fit: contain;" alt="icon">
                             <div class="min-w-0">
                                 <h5 id="pinModalPluginTitle" class="mb-1 fw-bold text-dark text-truncate">Plugin Title</h5>
@@ -117,7 +117,7 @@ function ensurePinVersionModalExists() {
                             <label class="form-label fw-bold text-dark mb-2" data-i18n="modal.select_version">${i18n.t('modal.select_version')}</label>
                             <div id="pinModalVersionsList" class="mb-3 pe-1" style="max-height: 320px; overflow-y: auto;"></div>
 
-                            <div class="p-3 rounded-3 border shadow-sm" style="background: #f8fafc;">
+                            <div class="p-3 rounded-3 border shadow-sm ap-soft">
                                 <label class="form-label small fw-bold text-dark mb-1" data-i18n="modal.manual_version_label">${i18n.t('modal.manual_version_label')}</label>
                                 <input type="text" id="pinModalManualVersionInput" class="form-control" placeholder="${i18n.t('modal.manual_version_placeholder')}" data-i18n-placeholder="modal.manual_version_placeholder">
                             </div>
@@ -246,7 +246,7 @@ function _renderPinModalVersionList(versionsListEl, versionsArray, state, manual
                     ` : ''}
                 </div>
                 ${group.gameVersions.length > 0 ? `
-                    <div class="game-versions-collapse mt-3 p-3 rounded-3 border" style="display: ${isExpanded ? 'block' : 'none'}; background: #f8fafc;">
+                    <div class="game-versions-collapse mt-3 p-3 rounded-3 border ap-soft" style="display: ${isExpanded ? 'block' : 'none'};">
                         <div class="small text-muted mb-2 fw-bold d-flex align-items-center gap-1">
                             <i class="fas fa-cubes text-primary"></i>
                             <span>${i18n.t('modal.supported_game_versions')}</span>

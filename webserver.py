@@ -876,7 +876,19 @@ def is_plugin_included(plugin, search_term, selected_version, selected_platforms
         return _check_include_general_filters(plugin, search_term, selected_version, sel_platforms, sel_loaders, p_provided, l_provided)
     return _check_exclude_general_filters(plugin, search_term, selected_version, sel_platforms, sel_loaders, p_provided, l_provided)
 
+def _plugin_text_sort_key(field):
+    """Sorteer op een tekstveld en daarna op titel, zonder onderscheid in hoofdletters."""
+    return lambda p: (str(p.get(field) or '').lower(), str(p.get('title') or '').lower())
+
+
 def sort_plugins(plugins, sort_by):
+    field, _, direction = str(sort_by or '').rpartition('_')
+    if field in ('author', 'owner', 'category') and direction in ('asc', 'desc'):
+        # Plugins without a value always go last, in both directions.
+        filled = [p for p in plugins if p.get(field)]
+        empty = [p for p in plugins if not p.get(field)]
+        filled.sort(key=_plugin_text_sort_key(field), reverse=direction == 'desc')
+        return filled + sorted(empty, key=_plugin_text_sort_key('title'))
     if sort_by == 'name_asc':
         return sorted(plugins, key=lambda p: (p.get('title') or '').lower())
     elif sort_by == 'name_desc':
@@ -1849,7 +1861,9 @@ def auth_status():
         'logged_in': 'user' in session, 
         'username': session.get('user'),
         'role': user.get('role', 'user') if user else 'user',
-        'language': user.get('language', 'nl') if user else 'nl'
+        'language': user.get('language', 'nl') if user else 'nl',
+        # None: this account never saved preferences.
+        'preferences': clean_preferences(user.get('preferences')) if user and user.get('preferences') else None
     })
 
 @app.route('/api/user/language', methods=['POST'])
@@ -1867,6 +1881,62 @@ def update_user_language():
         return jsonify({'success': True, 'language': lang})
     except Exception as e:
         _log_exception('API-actie', e)
+        return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
+
+# Allowed values per preference; the first one is the default. The ids match
+# js/appearance-init.js, js/app/appearance.js and css/appearance.css.
+PREFERENCE_CHOICES = {
+    'theme': ('vulcano', 'light', 'ocean', 'forest', 'midnight', 'nether', 'end', 'contrast'),
+    'accent': ('theme', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'teal'),
+    'font': ('default', 'inter', 'poppins', 'nunito', 'roboto-slab', 'atkinson',
+             'opendyslexic', 'jetbrains-mono', 'pixelify'),
+    'font_size': (100, 80, 85, 90, 95, 105, 110, 115, 120, 125, 130, 135, 140),
+    'density': ('comfortable', 'compact'),
+    'corners': ('round', 'square'),
+    'animations': (True, False),
+    'admin_plugins_sort': ('name_asc', 'name_desc', 'author_asc', 'author_desc', 'owner_asc', 'owner_desc',
+                           'category_asc', 'category_desc', 'platform_asc', 'platform_desc',
+                           'updated_desc', 'updated_asc', 'added_desc', 'added_asc'),
+    'admin_plugins_per_page': (20, 40, 100, 0),
+}
+
+
+def _is_valid_preference(key, value):
+    # The type check keeps 1/True and 100/100.0 apart, and unhashable or
+    # nested values out.
+    return any(type(value) is type(choice) and value == choice for choice in PREFERENCE_CHOICES[key])
+
+
+def clean_preferences(stored):
+    """Volledige set voorkeuren; ontbrekende of ongeldige waarden worden de standaard."""
+    stored = stored if isinstance(stored, dict) else {}
+    return {
+        key: stored[key] if key in stored and _is_valid_preference(key, stored[key]) else choices[0]
+        for key, choices in PREFERENCE_CHOICES.items()
+    }
+
+
+@app.route('/api/user/preferences', methods=['POST'])
+@require_login
+def update_user_preferences():
+    """Bewaar weergavevoorkeuren op het account; alleen de meegestuurde velden wijzigen."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return jsonify({'error': 'Ongeldige voorkeuren'}), 400
+    for key, value in data.items():
+        if key not in PREFERENCE_CHOICES or not _is_valid_preference(key, value):
+            return jsonify({'error': 'Ongeldige voorkeuren'}), 400
+
+    try:
+        result = db.users.update_one(
+            {'username': session['user']},
+            {'$set': {f'preferences.{key}': value for key, value in data.items()}}
+        )
+        if result.matched_count == 0:
+            return jsonify({'error': 'Gebruiker niet gevonden'}), 404
+        return jsonify({'success': True})
+    except Exception as e:
+        _log_exception('opslaan van voorkeuren', e)
         return jsonify({'error': 'Interne serverfout. Probeer het later opnieuw.'}), 500
 
 @app.route('/registration-status')
@@ -2193,30 +2263,103 @@ def admin_change_role(username):
         return jsonify({'error': 'Gebruiker niet gevonden of intussen gewijzigd; laad de lijst opnieuw'}), 409
     return jsonify({'success': True})
 
+def _all_plugin_categories(plugin):
+    """Alle categorieën van een plugin, ook als 'category' niet in 'categories' staat."""
+    cats = extract_plugin_categories(plugin)
+    if plugin.get('category'):
+        cats.add(plugin['category'])
+    return cats
+
+
+def _plugin_pins(plugin):
+    """Alle pins die ergens gelden: per categorie, of globaal zonder categorie."""
+    pins = {get_effective_pinned_version(plugin, cat) for cat in _all_plugin_categories(plugin) or [None]}
+    return {pin for pin in pins if pin}
+
+
+def _version_key(version):
+    parts = [int(n) for n in re.findall(r'[0-9]+', version)]
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return parts
+
+
+def _has_pin_update(plugin):
+    """Is er een nieuwere Minecraft-versie dan die van een pin, zoals "1.0.0 (1.21)"?
+
+    Zelfde regel als _isUpdateAvailable in js/app/ui.js.
+    """
+    supported = [_version_key(v) for v in str(plugin.get('versions') or '').split()]
+    if not supported:
+        return False
+    pinned_games = [re.search(r'\(([^()]+)\)$', str(pin).strip()) for pin in _plugin_pins(plugin)]
+    return any(max(supported) > _version_key(m.group(1)) for m in pinned_games if m)
+
+
+# Filter value for "no category" / "no loader"; real names never start with "__".
+NO_VALUE = '__none__'
+
+ADMIN_PLUGIN_STATUSES = {
+    'pinned': lambda p: bool(_plugin_pins(p)),
+    'unpinned': lambda p: not _plugin_pins(p),
+    'update': _has_pin_update,
+}
+
+
+def _matches_choice(selected, values):
+    """Vergelijk een filterkeuze met de waarden van een plugin."""
+    if not selected:
+        return True
+    if selected == NO_VALUE:
+        return not values
+    return selected in values
+
+
+def _matches_admin_filters(plugin, filters):
+    if not (_matches_choice(filters['category'], _all_plugin_categories(plugin))
+            and _matches_choice(filters['owner'], [plugin.get('owner')])
+            and _matches_choice(filters['platform'], [get_platform_from_url(plugin.get('url', ''))])
+            and _matches_choice(filters['loader'], plugin.get('loaders') or [])
+            and _matches_choice(filters['version'], str(plugin.get('versions') or '').split())):
+        return False
+    status = ADMIN_PLUGIN_STATUSES.get(filters['status'])
+    if status and not status(plugin):
+        return False
+    # Every word must occur somewhere, in any field and order.
+    haystack = ' '.join(str(plugin.get(f) or '') for f in ('title', 'author', 'owner', 'url', 'description')).lower()
+    return all(word in haystack for word in filters['search'].lower().split())
+
+
+def _admin_plugin_facets(plugins):
+    """Aantallen per filterkeuze, over alle plugins."""
+    facets = {'categories': {}, 'owners': {}, 'platforms': {}, 'loaders': {}, 'versions': {}}
+
+    def count(facet, values):
+        for value in values:
+            if value:
+                facets[facet][value] = facets[facet].get(value, 0) + 1
+
+    for p in plugins:
+        count('categories', _all_plugin_categories(p) or [NO_VALUE])
+        count('owners', [p.get('owner')])
+        count('platforms', [get_platform_from_url(p.get('url', ''))])
+        count('loaders', set(p.get('loaders') or []) or [NO_VALUE])
+        count('versions', set(str(p.get('versions') or '').split()))
+    return facets
+
+
 @app.route('/admin/plugins', methods=['GET'])
 @require_co_admin
 def admin_get_plugins():
-    """Haal alle plugins op met optionele paginering en zoek/categorie filters"""
+    """Haal alle plugins op met optionele filters, sortering en paginering"""
     all_plugins = load_plugins()
 
-    search = request.args.get('search', '').strip().lower()
-    category = request.args.get('category', '').strip()
+    filter_names = ('search', 'category', 'owner', 'platform', 'loader', 'version', 'status')
+    filters = {name: request.args.get(name, '').strip() for name in filter_names}
+    filtered_plugins = [p for p in all_plugins if _matches_admin_filters(p, filters)]
+    filtered_plugins = sort_plugins(filtered_plugins, request.args.get('sort', ''))
 
-    filtered_plugins = []
-    for p in all_plugins:
-        if category:
-            cats = p.get('categories') or ([p.get('category')] if p.get('category') else [])
-            if category not in cats and p.get('category') != category:
-                continue
-        if search:
-            title = (p.get('title') or '').lower()
-            author = (p.get('author') or '').lower()
-            url = (p.get('url') or '').lower()
-            if search not in title and search not in author and search not in url:
-                continue
-        filtered_plugins.append(p)
-
-    if 'page' in request.args or 'per_page' in request.args or 'search' in request.args or 'category' in request.args:
+    if request.args:
         try:
             page = int(request.args.get('page', 1))
         except ValueError:
@@ -2238,7 +2381,10 @@ def admin_get_plugins():
             paginated_plugins = filtered_plugins
 
         return jsonify({
-            'plugins': paginated_plugins,
+            'plugins': [{**p, 'update_available': _has_pin_update(p), 'pins': sorted(_plugin_pins(p)),
+                         'platform': get_platform_from_url(p.get('url', ''))} for p in paginated_plugins],
+            'facets': _admin_plugin_facets(all_plugins),
+            'total_all': len(all_plugins),
             'total': total,
             'page': page,
             'per_page': per_page,

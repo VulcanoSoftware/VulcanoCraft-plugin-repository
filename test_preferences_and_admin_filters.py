@@ -1,0 +1,151 @@
+"""Appearance preferences per account, and the filters of the admin plugin list."""
+import json
+import re
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import mongomock
+
+mongo_patcher = patch('pymongo.MongoClient', mongomock.MongoClient)
+mongo_patcher.start()
+
+import webserver  # noqa: E402
+from webserver import app, db  # noqa: E402
+
+ROOT = Path(__file__).parent
+LANGUAGES = ['nl', 'en', 'de', 'fr', 'el', 'es', 'it', 'pt', 'pl', 'tr']
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.app = app.test_client()
+        db.users.delete_many({})
+        db.plugins.delete_many({})
+        db.users.insert_many([
+            {'username': 'admin', 'password': 'x', 'role': 'admin'},
+            {'username': 'bob', 'password': 'x', 'role': 'user'},
+        ])
+        self.addCleanup(db.users.delete_many, {})
+        self.addCleanup(db.plugins.delete_many, {})
+
+    def login(self, username):
+        with self.app.session_transaction() as sess:
+            sess['user'] = username
+
+
+class TestPreferences(Base):
+    def save(self, prefs):
+        return self.app.post('/api/user/preferences', json=prefs)
+
+    def test_saved_per_account(self):
+        self.login('bob')
+        self.assertIsNone(self.app.get('/auth-status').get_json()['preferences'])
+        self.assertEqual(self.save({'theme': 'nether', 'font_size': 120}).status_code, 200)
+        self.assertEqual(self.save({'animations': False}).status_code, 200)
+        prefs = self.app.get('/auth-status').get_json()['preferences']
+        self.assertEqual((prefs['theme'], prefs['font_size'], prefs['animations']), ('nether', 120, False))
+        self.assertEqual(prefs['font'], 'default')
+        self.login('admin')
+        self.assertIsNone(self.app.get('/auth-status').get_json()['preferences'])
+
+    def test_requires_login(self):
+        self.assertEqual(self.save({'theme': 'nether'}).status_code, 401)
+
+    def test_invalid_values_change_nothing(self):
+        self.login('bob')
+        for bad in [{}, [], 'x', {'theme': 'nope'}, {'theme': {'$ne': 1}}, {'font_size': 1000},
+                    {'font_size': '100'}, {'animations': 1}, {'role': 'admin'}, {'$set': {}},
+                    {'theme': 'nether', 'font': '"; }'}]:
+            self.assertEqual(self.save(bad).status_code, 400, bad)
+        bob = db.users.find_one({'username': 'bob'})
+        self.assertNotIn('preferences', bob)
+        self.assertEqual(bob['role'], 'user')
+
+    def test_unknown_stored_values_fall_back(self):
+        prefs = webserver.clean_preferences({'theme': 'removed', 'font': 'inter', 'other': 1})
+        self.assertEqual((prefs['theme'], prefs['font']), ('vulcano', 'inter'))
+        self.assertEqual(set(prefs), set(webserver.PREFERENCE_CHOICES))
+
+    def test_front_end_knows_the_same_choices(self):
+        css = (ROOT / 'css/appearance.css').read_text(encoding='utf-8')
+        core = (ROOT / 'js/appearance-init.js').read_text(encoding='utf-8')
+        panel = (ROOT / 'js/app/appearance.js').read_text(encoding='utf-8')
+        choices = webserver.PREFERENCE_CHOICES
+        self.assertEqual(set(re.findall(r'html\[data-theme="([\w-]+)"\] \{\n  --ap-page', css)), set(choices['theme'][1:]))
+        self.assertEqual(set(re.findall(r'html\[data-accent="([\w-]+)"\] \{', css)), set(choices['accent'][1:]))
+        self.assertEqual(set(re.findall(r"'([\w-]+)': \{ family", core)), set(choices['font'][1:]))
+        self.assertEqual(set(re.findall(r"\{ id: '([\w-]+)'", panel)), set(choices['theme']))
+        admin = (ROOT / 'components/admin/admin.html').read_text(encoding='utf-8')
+        sort_list = admin.split('id="pluginSort"')[1].split('</select>')[0]
+        self.assertEqual(set(re.findall(r'value="(\w+)"', sort_list)), set(choices['admin_plugins_sort']))
+
+    def test_all_languages_have_the_new_texts(self):
+        texts = {lang: json.loads((ROOT / f'lang/{lang}.json').read_text(encoding='utf-8')) for lang in LANGUAGES}
+        keys = {k for k in texts['nl'] if k.startswith(('appearance.', 'admin.filter_', 'admin.sort_', 'admin.all_'))}
+        self.assertGreater(len(keys), 40)
+        for lang, items in texts.items():
+            self.assertEqual({k for k in keys if not items.get(k)}, set(), lang)
+
+
+class TestAdminPluginFilters(Base):
+    def setUp(self):
+        super().setUp()
+        db.plugins.insert_many([
+            {'title': 'Beta', 'author': 'zed', 'owner': 'bob', 'url': 'https://modrinth.com/plugin/beta',
+             'category': 'Lobby', 'categories': ['Lobby', 'Survival'], 'loaders': ['paper'], 'versions': '1.20 1.21',
+             'pinned_entries': [{'category': 'Lobby', 'version': '2.0 (1.20)'}]},
+            {'title': 'alpha', 'author': 'Amy', 'owner': 'admin', 'url': 'https://github.com/a/alpha',
+             'category': 'Survival', 'loaders': [], 'versions': '1.21', 'pinned_version': '1.0 (1.21)'},
+            {'title': 'Gamma', 'author': 'amy', 'owner': 'bob', 'url': 'https://example.com/g', 'versions': None},
+        ])
+        self.login('admin')
+
+    def titles(self, **params):
+        resp = self.app.get('/admin/plugins', query_string=params)
+        self.assertEqual(resp.status_code, 200)
+        return [p['title'] for p in resp.get_json()['plugins']]
+
+    def test_filters(self):
+        cases = [
+            ({'category': 'Survival'}, ['alpha', 'Beta']),
+            ({'category': '__none__'}, ['Gamma']),
+            ({'owner': 'bob'}, ['Beta', 'Gamma']),
+            ({'platform': 'github'}, ['alpha']),
+            ({'platform': 'unknown'}, ['Gamma']),
+            ({'loader': 'paper'}, ['Beta']),
+            ({'loader': '__none__'}, ['alpha', 'Gamma']),
+            ({'version': '1.21'}, ['alpha', 'Beta']),
+            ({'version': '1.2'}, []),
+            ({'status': 'pinned'}, ['alpha', 'Beta']),
+            ({'status': 'unpinned'}, ['Gamma']),
+            ({'status': 'update'}, ['Beta']),
+            ({'search': 'bob MODRINTH'}, ['Beta']),
+            ({'search': 'amy', 'owner': 'bob'}, ['Gamma']),
+        ]
+        for params, expected in cases:
+            with self.subTest(params=params):
+                self.assertEqual(self.titles(sort='name_asc', **params), expected)
+
+    def test_sorting(self):
+        self.assertEqual(self.titles(sort='name_desc'), ['Gamma', 'Beta', 'alpha'])
+        self.assertEqual(self.titles(sort='author_asc'), ['alpha', 'Gamma', 'Beta'])
+        self.assertEqual(self.titles(sort='owner_asc'), ['alpha', 'Beta', 'Gamma'])
+        # Without a category: last in both directions.
+        self.assertEqual(self.titles(sort='category_asc'), ['Beta', 'alpha', 'Gamma'])
+        self.assertEqual(self.titles(sort='category_desc'), ['alpha', 'Beta', 'Gamma'])
+
+    def test_counts_cover_all_plugins(self):
+        data = self.app.get('/admin/plugins', query_string={'owner': 'admin', 'per_page': 1, 'page': 9}).get_json()
+        self.assertEqual((data['total'], data['total_all'], data['page']), (1, 3, 1))
+        self.assertEqual(data['facets']['categories'], {'Lobby': 1, 'Survival': 2, '__none__': 1})
+        self.assertEqual(data['facets']['owners'], {'admin': 1, 'bob': 2})
+
+    def test_plain_list_and_rights_stay_the_same(self):
+        self.assertEqual(len(self.app.get('/admin/plugins').get_json()), 3)
+        self.login('bob')
+        self.assertEqual(self.app.get('/admin/plugins?search=a').status_code, 403)
+
+
+if __name__ == '__main__':
+    unittest.main()

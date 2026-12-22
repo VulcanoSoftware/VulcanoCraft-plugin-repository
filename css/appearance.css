@@ -1,0 +1,781 @@
+/* Themes and the appearance panel. js/appearance-init.js puts the choices on
+   <html> as data attributes; a default choice sets no attribute, so the
+   standard Vulcano look is exactly style.css. Load this file last. */
+
+/* ---------- Colours per theme ---------- */
+
+html {
+  --ap-accent: #4654c4;
+  --ap-accent-soft: #a5b4fc;
+  --ap-accent-text: var(--ap-accent);
+}
+
+/* Themes with white cards */
+html[data-theme="light"] {
+  --ap-page: linear-gradient(135deg, #f8fafc 0%, #dbe4ee 100%);
+  --ap-accent: #1d4ed8;
+  --ap-accent-soft: #93c5fd;
+}
+
+html[data-theme="ocean"] {
+  --ap-page: linear-gradient(135deg, #042f3d 0%, #0b5c74 60%, #0e6c86 100%);
+  --ap-accent: #0b647c;
+  --ap-accent-soft: #67e8f9;
+}
+
+html[data-theme="forest"] {
+  --ap-page: linear-gradient(135deg, #0b2416 0%, #1d5233 60%, #2c6b45 100%);
+  --ap-accent: #15703a;
+  --ap-accent-soft: #86efac;
+}
+
+/* style.css has dark text for the title and loading text; the page is dark here. */
+html:is([data-theme="ocean"], [data-theme="forest"]) :is(.letters, #pluginsContainer > * > p) {
+  color: #ffffff;
+}
+
+html[data-theme] .ml9 .letter {
+  color: inherit;
+}
+
+html:is([data-theme="ocean"], [data-theme="forest"]) .header-icon {
+  filter: invert(1);
+}
+
+/* Themes with dark cards (data-bs-theme="dark" is set as well) */
+html[data-theme="midnight"] {
+  --ap-page: linear-gradient(135deg, #05070c 0%, #111827 100%);
+  --ap-surface: #18212f;
+  --ap-surface-2: #223044;
+  --ap-border: #3a4a61;
+  --ap-accent: #1d4ed8;
+  --ap-accent-soft: #93c5fd;
+}
+
+html[data-theme="nether"] {
+  --ap-page: linear-gradient(135deg, #170505 0%, #4a1210 70%, #6b1d12 100%);
+  --ap-surface: #271211;
+  --ap-surface-2: #3a1c19;
+  --ap-border: #6b3a32;
+  --ap-accent: #b93a0c;
+  --ap-accent-soft: #fdba74;
+}
+
+html[data-theme="end"] {
+  --ap-page: linear-gradient(135deg, #0b0714 0%, #2b1a4a 70%, #3d2766 100%);
+  --ap-surface: #1c1430;
+  --ap-surface-2: #2a1f47;
+  --ap-border: #55438a;
+  --ap-accent: #7c3aed;
+  --ap-accent-soft: #d8b4fe;
+}
+
+html[data-theme="contrast"] {
+  --ap-page: #000000;
+  --ap-surface: #000000;
+  --ap-surface-2: #141414;
+  --ap-border: #ffffff;
+  --ap-accent: #0033cc;
+  --ap-accent-soft: #ffe600;
+}
+
+html[data-bs-theme="dark"] {
+  --ap-text: #f1f5f9;
+  --ap-accent-text: var(--ap-accent-soft);
+  --bs-body-color: var(--ap-text);
+  --bs-body-bg: var(--ap-surface);
+  --bs-border-color: var(--ap-border);
+  --bs-tertiary-bg: var(--ap-surface-2);
+  --bs-secondary-bg: var(--ap-surface-2);
+}
+
+/* Chosen accent colour, over any theme. White text on it stays readable. */
+html[data-accent="blue"] { --ap-accent: #1d4ed8; --ap-accent-soft: #93c5fd; }
+html[data-accent="purple"] { --ap-accent: #7c3aed; --ap-accent-soft: #c4b5fd; }
+html[data-accent="pink"] { --ap-accent: #be185d; --ap-accent-soft: #f9a8d4; }
+html[data-accent="red"] { --ap-accent: #b91c1c; --ap-accent-soft: #fca5a5; }
+html[data-accent="orange"] { --ap-accent: #b93a0c; --ap-accent-soft: #fdba74; }
+html[data-accent="green"] { --ap-accent: #15703a; --ap-accent-soft: #86efac; }
+html[data-accent="teal"] { --ap-accent: #0f6b64; --ap-accent-soft: #5eead4; }
+
+/* ---------- Page and accent ---------- */
+
+html[data-theme] body {
+  background: var(--ap-page) fixed;
+}
+
+html:is([data-theme], [data-accent]) .btn-primary,
+html:is([data-theme], [data-accent]) .badge.bg-primary,
+html:is([data-theme], [data-accent]) .bg-primary.card-header {
+  background: var(--ap-accent) !important;
+  color: #ffffff;
+}
+
+html:is([data-theme], [data-accent]) .btn-primary:is(:hover, :focus-visible) {
+  filter: brightness(1.15);
+}
+
+html:is([data-theme], [data-accent]) .form-check-input:checked {
+  background-color: var(--ap-accent);
+  border-color: var(--ap-accent);
+}
+
+html:is([data-theme], [data-accent]) :is(.form-check-input:checked + .form-check-label, .text-primary) {
+  color: var(--ap-accent-text) !important;
+}
+
+html:is([data-theme], [data-accent]) .btn-outline-primary {
+  --bs-btn-color: var(--ap-accent-text);
+  --bs-btn-border-color: var(--ap-accent-text);
+  --bs-btn-hover-bg: var(--ap-accent);
+  --bs-btn-hover-border-color: var(--ap-accent);
+  --bs-btn-active-bg: var(--ap-accent);
+  --bs-btn-active-border-color: var(--ap-accent);
+}
+
+html:is([data-theme], [data-accent]) :is(.category-item.active, .category-item:hover, .change-date-header, .domain-badge),
+html:is([data-theme], [data-accent]) .pagination .page-item.active .page-link {
+  background: var(--ap-accent) !important;
+  border-color: var(--ap-accent) !important;
+  color: #ffffff !important;
+}
+
+html:is([data-theme], [data-accent]) .category-item:is(.active, :hover) .version-tag-badge {
+  background-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+html:is([data-theme], [data-accent]) .category-item:is(.active, :hover) .badge.bg-primary {
+  background: rgba(0, 0, 0, 0.35) !important;
+}
+
+html:is([data-theme], [data-accent]) :is(.card::before, .filter-card::before) {
+  background: linear-gradient(90deg, var(--ap-accent), var(--ap-accent-soft), var(--ap-accent));
+}
+
+html:is([data-theme], [data-accent]) :is(.form-control, .form-select, .search-input, .version-filter):focus {
+  border-color: var(--ap-accent-text);
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--ap-accent-text) 30%, transparent);
+}
+
+html:is([data-theme], [data-accent]) #addPluginTabs .nav-link:is(.active, :hover) {
+  color: var(--ap-accent-text);
+  border-bottom-color: var(--ap-accent-text);
+}
+
+/* ---------- Light theme: the page itself is light ---------- */
+
+html[data-theme="light"] {
+  --muted-text-color: #475569;
+}
+
+html[data-theme="light"] .text-light {
+  color: #1e293b !important;
+  --muted-text-color: #475569;
+}
+
+/* Cards that stay dark keep their light text. */
+html[data-theme="light"] :is(.dark-glass-card, .counter-bar-card, .pagination-bar-card, .bg-dark, .change-detail-modal, #discordWebhookModal, #notificationDropdownMenu, #categoryHeaderActionContainer, #customFileNameText) {
+  --muted-text-color: #cbd5e1;
+}
+
+html[data-theme="light"] :is(.dark-glass-card, .counter-bar-card, .pagination-bar-card, .bg-dark, .change-detail-modal, #discordWebhookModal, #notificationDropdownMenu, #categoryHeaderActionContainer) .text-light,
+html[data-theme="light"] :is(.bg-dark, .counter-bar-card, #categoryHeaderActionContainer, #customFileNameText).text-light {
+  color: #f8f9fa !important;
+}
+
+html[data-theme="light"] :is(.counter-bar-card, .pagination-bar-card, #categoryHeaderActionContainer) {
+  background: #1e293b !important;
+}
+
+html[data-theme="light"] header .btn-outline-light {
+  --bs-btn-color: #1e293b;
+  --bs-btn-border-color: #1e293b;
+  --bs-btn-hover-bg: #1e293b;
+  --bs-btn-hover-color: #ffffff;
+}
+
+html[data-theme="light"] footer .text-muted {
+  background: none;
+}
+
+html[data-theme="light"] header .text-info {
+  color: #0b647c !important;
+}
+
+html[data-theme="light"] .floating-element {
+  opacity: 0.25;
+}
+
+/* ---------- Dark cards ---------- */
+
+html[data-bs-theme="dark"] :is(.card, .sidebar-card, .filter-card):not(.dark-glass-card, .counter-bar-card, .pagination-bar-card, .bg-dark, .bg-light, #categoryHeaderActionContainer) {
+  background: var(--ap-surface) !important;
+  color: var(--ap-text);
+}
+
+html[data-bs-theme="dark"] :is(.card, .modal-content, .bg-light, .bg-white) {
+  --muted-text-color: #cbd5e1;
+}
+
+html[data-bs-theme="dark"] .modal-content {
+  background-color: var(--ap-surface);
+  color: var(--ap-text);
+}
+
+html[data-bs-theme="dark"] .card {
+  border: 1px solid var(--ap-border) !important;
+}
+
+html[data-bs-theme="dark"] :is(.card-header, .card-footer, .modal-header, .modal-footer, .border, .border-bottom, .border-top) {
+  border-color: var(--ap-border) !important;
+}
+
+html[data-bs-theme="dark"] :is(.bg-light, .bg-white:not(.badge), .bulk-preview-scroll-container, .bulk-review-item, .version-item-btn:not(.active), .ap-soft) {
+  background: var(--ap-surface-2) !important;
+  color: var(--ap-text) !important;
+}
+
+html[data-bs-theme="dark"] .version-group-card.active-group-card {
+  background: var(--ap-surface-2) !important;
+}
+
+html[data-bs-theme="dark"] :is(.form-label, .form-check-label, .category-item, .confirmation-question, .col-form-label) {
+  color: var(--ap-text);
+}
+
+/* text-dark is meant for coloured badges and buttons; elsewhere it is a title. */
+html[data-bs-theme="dark"] .text-dark:not(.badge, .btn) {
+  color: var(--ap-text) !important;
+}
+
+html[data-bs-theme="dark"] :is(.form-control, .form-select, .search-input, .version-filter, #bulkPluginUrls):not(.per-page-dropdown) {
+  background-color: var(--ap-surface-2);
+  border-color: var(--ap-border);
+  color: var(--ap-text);
+}
+
+html[data-bs-theme="dark"] :is(.form-control, .search-input)::placeholder {
+  color: #b6c2d1;
+  opacity: 1;
+}
+
+html[data-bs-theme="dark"] .form-check-input:not(:checked) {
+  background-color: var(--ap-surface-2);
+  border-color: #94a3b8;
+}
+
+html[data-bs-theme="dark"] :is(.btn-outline-secondary, .reset-filters-btn) {
+  --bs-btn-color: #e2e8f0;
+  --bs-btn-border-color: #94a3b8;
+  color: #e2e8f0;
+  border-color: #94a3b8;
+}
+
+html[data-bs-theme="dark"] .btn-outline-danger {
+  --bs-btn-color: #fca5a5;
+  --bs-btn-border-color: #fca5a5;
+}
+
+html[data-bs-theme="dark"] .card code {
+  color: #f9a8d4;
+}
+
+html[data-bs-theme="dark"] .software-badge {
+  color: #93c5fd;
+}
+
+html[data-bs-theme="dark"] .version-tag-badge {
+  color: #6ee7b7;
+}
+
+html[data-bs-theme="dark"] #addPluginTabs .nav-link:not(.active, :hover) {
+  color: #cbd5e1;
+}
+
+/* The black line icons are images; turn them white on dark cards. */
+html[data-bs-theme="dark"] :is(.info-icon, .input-icon, .card-footer .footer-icon, .filter-quick-btn img, footer .footer-icon, .header-icon, .category-item img[src$="server-icon.png"]) {
+  filter: invert(1);
+}
+
+html[data-theme="contrast"] :is(.floating-bg) {
+  display: none;
+}
+
+html[data-theme="contrast"] :is(.modal-content, .form-control, .form-select, .btn) {
+  border: 1px solid #ffffff !important;
+}
+
+html[data-theme="contrast"] :is(.card, .modal-content, .dark-glass-card, .counter-bar-card, .pagination-bar-card) {
+  box-shadow: none;
+  --muted-text-color: #ffffff;
+}
+
+/* ---------- Font, density, corners, animations ---------- */
+
+html[data-font] body {
+  font-family: var(--ap-font), "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+}
+
+html[data-density="compact"] .card-body {
+  padding: 0.75rem !important;
+}
+
+html[data-density="compact"] :is(.card-header, .card-footer) {
+  padding: 0.4rem 0.75rem;
+}
+
+html[data-density="compact"] .card {
+  margin-bottom: 0.75rem;
+}
+
+html[data-density="compact"] :is(.mb-5, .my-5) {
+  margin-bottom: 1.5rem !important;
+}
+
+html[data-density="compact"] .plugin-card.mb-4 {
+  margin-bottom: 0.5rem !important;
+}
+
+html[data-density="compact"] :is(.form-control, .form-select, .search-input, .version-filter) {
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+}
+
+html[data-density="compact"] :is(.version-badge, .loader-badge, .author-badge, .domain-badge) {
+  padding: 0.2rem 0.6rem;
+  margin: 0.15rem;
+  min-height: 0;
+  font-size: 0.875rem;
+}
+
+html[data-density="compact"] :is(.plugin-icon, .plugin-icon-letter) {
+  width: 40px;
+  height: 40px;
+  font-size: 20px;
+}
+
+html[data-corners="square"] :is(.card, .modal-content, .form-control, .form-select, .search-input, .version-filter, .btn, .badge, .alert, .version-badge, .loader-badge, .author-badge, .domain-badge, .category-badge, .pinned-badge, .update-available-badge, .btn-pin, .btn-delete, .category-item, .plugin-icon, .plugin-icon-letter, .page-link, .counter-badge-item, .counter-icon-box, .reset-filters-btn, .cyber-lang-btn, .cyber-lang-menu, .change-meta-badge, .change-pill, .rounded-3, .rounded-pill, .ap-open, .ap-panel, .ap-option, .ap-panel select, .ap-panel button) {
+  border-radius: 3px !important;
+}
+
+html[data-animations="off"] *,
+html[data-animations="off"] *::before,
+html[data-animations="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* ---------- Admin plugin filters ---------- */
+
+/* One height for the search field and the lists; .form-control is larger. */
+#pluginFilters :is(.form-control, .form-select) {
+  height: 2.5rem;
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  border-width: 1px;
+  border-radius: 0.5rem;
+  font-size: 0.95rem;
+}
+
+#pluginFilters .form-control {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+#pluginFilters .form-control:focus {
+  transform: none;
+}
+
+/* The title gets its light colour from the letter animation. */
+html:not([data-theme])[data-animations="off"] .letters {
+  color: #ffffff;
+}
+
+/* Fixed in a corner of the home page: must fit on a phone with any font and size. */
+.cyber-lang-btn {
+  font-size: 16px;
+}
+
+.cyber-lang-text {
+  font-size: 16.8px;
+}
+
+html[data-font] .cyber-lang-btn {
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+@media (max-width: 767px) {
+  .ml9 .letters {
+    font-size: min(1em, 8vw);
+  }
+}
+
+/* ---------- Button and panel ---------- */
+
+.ap-open {
+  position: fixed;
+  left: 0;
+  bottom: 24px;
+  z-index: 1030;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem 0.6rem 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-left: 0;
+  border-radius: 0 999px 999px 0;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.ap-open svg {
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+
+.ap-open:hover {
+  background: #1e293b;
+}
+
+.ap-open:focus-visible,
+.ap-panel :is(button, select, input):focus-visible,
+.ap-option:has(input:focus-visible) {
+  outline: 3px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+/* Sizes in px and a fixed font: the panel stays put and usable whatever is chosen. */
+.ap-open,
+.ap-panel {
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+.ap-panel {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 1040;
+  display: flex;
+  flex-direction: column;
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(680px, calc(100vh - 24px));
+  max-height: min(680px, calc(100dvh - 24px));
+  border: 1px solid #475569;
+  border-radius: 16px;
+  background: #0f172a;
+  color: #f1f5f9;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+.ap-panel[hidden] {
+  display: none;
+}
+
+.ap-head,
+.ap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.ap-head {
+  border-bottom: 1px solid #334155;
+}
+
+.ap-foot {
+  border-top: 1px solid #334155;
+}
+
+.ap-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.ap-close {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ap-close:hover {
+  background: #334155;
+}
+
+.ap-body {
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+.ap-body > * {
+  display: block;
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.ap-body > :last-child {
+  margin-bottom: 0;
+}
+
+.ap-body legend,
+.ap-field > label {
+  display: block;
+  float: none;
+  width: auto;
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.ap-field output {
+  float: right;
+  color: #f1f5f9;
+}
+
+.ap-option {
+  position: relative;
+  cursor: pointer;
+}
+
+.ap-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.ap-themes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.ap-theme {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ap-theme:hover {
+  background: #1e293b;
+}
+
+.ap-theme:has(input:checked) {
+  border-color: #7dd3fc;
+  background: #1e293b;
+}
+
+.ap-swatch {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 38px;
+  border: 1px solid #64748b;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #031d36, #94a6b7);
+}
+
+.ap-swatch i {
+  width: 65%;
+  height: 60%;
+  border-top: 4px solid #4654c4;
+  border-radius: 4px 4px 0 0;
+  background: #ffffff;
+}
+
+.ap-swatch[data-swatch="light"] { background: linear-gradient(135deg, #f8fafc, #cbd8e6); }
+.ap-swatch[data-swatch="light"] i { border-color: #1d4ed8; }
+.ap-swatch[data-swatch="ocean"] { background: linear-gradient(135deg, #042f3d, #0e7490); }
+.ap-swatch[data-swatch="ocean"] i { border-color: #0891b2; }
+.ap-swatch[data-swatch="forest"] { background: linear-gradient(135deg, #0b2416, #2c6b45); }
+.ap-swatch[data-swatch="forest"] i { border-color: #16a34a; }
+.ap-swatch[data-swatch="midnight"] { background: linear-gradient(135deg, #05070c, #111827); }
+.ap-swatch[data-swatch="midnight"] i { border-color: #3b82f6; background: #223044; }
+.ap-swatch[data-swatch="nether"] { background: linear-gradient(135deg, #170505, #7a2114); }
+.ap-swatch[data-swatch="nether"] i { border-color: #f97316; background: #271211; }
+.ap-swatch[data-swatch="end"] { background: linear-gradient(135deg, #0b0714, #4a2f7d); }
+.ap-swatch[data-swatch="end"] i { border-color: #a855f7; background: #1c1430; }
+.ap-swatch[data-swatch="contrast"] { background: #000000; border-color: #ffffff; }
+.ap-swatch[data-swatch="contrast"] i { border: 1px solid #ffffff; border-top: 4px solid #ffe600; background: #000000; }
+
+.ap-accents {
+  display: flex;
+  justify-content: space-between;
+}
+
+.ap-accent {
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+
+.ap-accent:has(input:checked) {
+  border-color: #ffffff;
+}
+
+.ap-dot {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: conic-gradient(#3b82f6, #a855f7, #ef4444, #f97316, #22c55e, #3b82f6);
+}
+
+.ap-dot[data-dot="blue"] { background: #3b82f6; }
+.ap-dot[data-dot="purple"] { background: #8b5cf6; }
+.ap-dot[data-dot="pink"] { background: #ec4899; }
+.ap-dot[data-dot="red"] { background: #ef4444; }
+.ap-dot[data-dot="orange"] { background: #f97316; }
+.ap-dot[data-dot="green"] { background: #22c55e; }
+.ap-dot[data-dot="teal"] { background: #14b8a6; }
+
+.ap-panel select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  background: #1e293b;
+  color: #f1f5f9;
+  font: inherit;
+}
+
+.ap-size {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ap-size input {
+  flex: 1;
+  min-width: 0;
+  accent-color: #7dd3fc;
+}
+
+.ap-size-large {
+  font-size: 22px;
+}
+
+.ap-segment {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #1e293b;
+}
+
+.ap-segment .ap-option {
+  padding: 6px 8px;
+  border-radius: 7px;
+  text-align: center;
+}
+
+.ap-segment .ap-option:has(input:checked) {
+  background: #475569;
+  font-weight: 700;
+}
+
+.ap-check {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ap-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: #7dd3fc;
+}
+
+.ap-status {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.ap-status-error {
+  color: #fca5a5;
+}
+
+.ap-reset {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ap-reset:hover {
+  background: #334155;
+}
+
+/* Bootstrap loads from a CDN; hide the names without it as well. */
+.ap-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Small screens: icon only, so it covers next to nothing. */
+@media (max-width: 767px) {
+  .ap-open {
+    bottom: 20px;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .ap-open span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media print {
+  .ap-open,
+  .ap-panel {
+    display: none;
+  }
+}
