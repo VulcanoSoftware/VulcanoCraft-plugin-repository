@@ -277,6 +277,14 @@ html[data-bs-theme="dark"] .btn-outline-danger {
   --bs-btn-border-color: #fca5a5;
 }
 
+html[data-bs-theme="dark"] .btn-outline-dark {
+  --bs-btn-color: var(--ap-text);
+  --bs-btn-border-color: #94a3b8;
+  --bs-btn-hover-bg: #e2e8f0;
+  --bs-btn-hover-border-color: #e2e8f0;
+  --bs-btn-hover-color: #0f172a;
+}
+
 html[data-bs-theme="dark"] .card code {
   color: #f9a8d4;
 }

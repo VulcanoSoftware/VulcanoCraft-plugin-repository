@@ -33,7 +33,7 @@ class Appearance {
         this.prefs = { ...DEFAULTS, ...(cache ? cache.prefs : {}) };
         this.pending = {};
         this.saveTimer = null;
-        this.saveChain = Promise.resolve();
+        this.saving = null;
         this.syncId = 0;
 
         this._buildPanel();
@@ -54,17 +54,26 @@ class Appearance {
     async sync() {
         const id = ++this.syncId;
         this.syncing = true;
+        try {
+            await this._loadFromAccount(id);
+        } finally {
+            if (id === this.syncId) {
+                this.syncing = false;
+                if (this.user && Object.keys(this.pending).length) this._scheduleSave();
+            }
+        }
+    }
+
+    async _loadFromAccount(id) {
         let status;
         try {
-            await this.saveChain;
+            await this.saving;
             const response = await fetch('/auth-status');
             if (!response.ok) return;
             status = await response.json();
         } catch (error) {
             console.error('Failed to load preferences:', error);
             return;
-        } finally {
-            if (id === this.syncId) this.syncing = false;
         }
         if (id !== this.syncId) return;
 
@@ -77,15 +86,18 @@ class Appearance {
             this.prefs = { ...DEFAULTS, ...status.preferences, ...this.pending };
         } else if (status.logged_in && (previousUser === null || previousUser === this.user)) {
             // Nothing saved yet: take along what was chosen in this browser.
-            for (const key of Object.keys(DEFAULTS)) {
-                if (this.prefs[key] !== DEFAULTS[key]) this.pending[key] = this.prefs[key];
+            const chosen = Object.fromEntries(Object.entries(this.prefs)
+                .filter(([key, value]) => key in DEFAULTS && value !== DEFAULTS[key]));
+            // "conflict": another device saved something first; that wins.
+            if (Object.keys(chosen).length && await this._send(chosen, true) === 'conflict') {
+                return this.sync();
             }
+            if (id !== this.syncId) return;
         } else if (previousUser !== this.user) {
             // Someone else's look must not stay behind on a shared browser.
             this.prefs = { ...DEFAULTS, ...this.pending };
         }
         if (!this.user) this.pending = {};
-        else if (Object.keys(this.pending).length) this._scheduleSave();
         this._applyAndCache();
         this._syncControls();
         this._showStatus();
@@ -100,7 +112,11 @@ class Appearance {
     }
 
     _applyAndCache() {
+        const hadAnimations = document.documentElement.dataset.animations !== 'off';
         apply(this.prefs);
+        if (hadAnimations !== this.prefs.animations) {
+            document.dispatchEvent(new CustomEvent('animations-changed'));
+        }
         try {
             localStorage.setItem(CACHE_KEY, JSON.stringify({ user: this.user, prefs: this.prefs }));
         } catch (error) {
@@ -115,30 +131,55 @@ class Appearance {
 
     _flush(leaving = false) {
         clearTimeout(this.saveTimer);
+        // One save at a time; later choices stay in `pending` until it is done.
         // sync() saves what is pending once it knows the account's choices.
-        if (this.syncing && !leaving) return;
+        // Leaving the page cannot wait for either.
+        if ((this.syncing || this.saving) && !leaving) return;
         if (!this.user || !Object.keys(this.pending).length) return;
+        const user = this.user;
         const changes = this.pending;
         this.pending = {};
         this._showStatus('saving');
-        // One at a time, so an older save can never overwrite a newer one.
-        this.saveChain = this.saveChain.then(async () => {
-            try {
-                const response = await fetch('/api/user/preferences', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(changes),
-                    keepalive: true
-                });
-                if (!response.ok) throw new Error(`status ${response.status}`);
-                this._showStatus();
-            } catch (error) {
-                console.error('Failed to save preferences:', error);
-                // Goes along with the next change.
-                this.pending = { ...changes, ...this.pending };
+
+        const saving = this._send(changes).then(result => {
+            if (this.saving === saving) this.saving = null;
+            if (user !== this.user) return;
+            if (result === 'conflict') {
+                // Someone else is logged in by now: this choice is not theirs.
+                this.pending = {};
+                if (!this.syncing) this.ready = this.sync();
+            } else if (result === 'failed') {
+                // Goes along with the next change, unless chosen differently since.
+                for (const [key, value] of Object.entries(changes)) {
+                    if (this.prefs[key] === value) this.pending[key] = value;
+                }
                 this._showStatus('save_failed');
+            } else if (Object.keys(this.pending).length) {
+                this._scheduleSave();
+            } else {
+                this._showStatus();
             }
         });
+        this.saving = saving;
+    }
+
+    /** Save for this.user only. Resolves to 'saved', 'conflict' or 'failed'. */
+    async _send(preferences, onlyIfEmpty = false) {
+        try {
+            const response = await fetch('/api/user/preferences', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user: this.user, only_if_empty: onlyIfEmpty, preferences }),
+                keepalive: true
+            });
+            // 401: logged out in another tab.
+            if (response.status === 409 || response.status === 401) return 'conflict';
+            if (!response.ok) throw new Error(`status ${response.status}`);
+            return 'saved';
+        } catch (error) {
+            console.error('Failed to save preferences:', error);
+            return 'failed';
+        }
     }
 
     _showStatus(state = this.user ? 'saved_account' : 'saved_device') {

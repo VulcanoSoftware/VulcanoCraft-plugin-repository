@@ -12,8 +12,9 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
-// Filter value for "no category" / "no loader" (NO_VALUE in webserver.py).
-const NO_VALUE = '__none__';
+// Option values in the filter lists: "=name" for a real value, so that no name
+// can ever be mistaken for the "none" option.
+const NO_VALUE = 'none';
 const PLATFORM_NAMES = {
     hangar: 'Hangar', spigot: 'Spigot', modrinth: 'Modrinth', curseforge: 'CurseForge',
     bukkitdev: 'BukkitDev', github: 'GitHub', planetminecraft: 'PlanetMinecraft'
@@ -98,6 +99,8 @@ class AdminPage {
         this.pluginFiltersReset = document.getElementById('pluginFiltersReset');
         this.pluginResultCount = document.getElementById('pluginResultCount');
         this.pluginsRequestId = 0;
+        this.countsRequestId = 0;
+        this.countsShownId = 0;
         // Plugins per category over all plugins, not only the page shown.
         this.categoryCounts = {};
         this.categoriesCache = [];
@@ -1125,7 +1128,11 @@ class AdminPage {
 
     _getPluginFilters() {
         const filters = { search: this.pluginSearch.value.trim() };
-        this.pluginFilterSelects.forEach(select => { filters[select.dataset.filter] = select.value; });
+        this.pluginFilterSelects.forEach(select => {
+            const name = select.dataset.filter;
+            if (select.value === NO_VALUE) filters[`no_${name}`] = '1';
+            else filters[name] = select.value.replace(/^=/, '');
+        });
         return Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
     }
 
@@ -1134,6 +1141,8 @@ class AdminPage {
         const filters = this._getPluginFilters();
         // Typing fast sends several requests; only the last answer counts.
         const requestId = ++this.pluginsRequestId;
+        const countsId = ++this.countsRequestId;
+        this.pluginFiltersReset.disabled = Object.keys(filters).length === 0;
         let res;
         try {
             res = await ApiAdmin.getPlugins({
@@ -1152,9 +1161,7 @@ class AdminPage {
 
         // The server falls back to the last page when this one no longer exists.
         this.pluginsCurrentPage = res.page;
-        this.categoryCounts = res.facets.categories;
-        this._updateCategoryCountBadges();
-        this._fillPluginFilters(res.facets);
+        this._showCounts(countsId, res.facets);
 
         const hasFilters = Object.keys(filters).length > 0;
         const pluginBadge = document.getElementById('pluginCountBadge');
@@ -1162,7 +1169,6 @@ class AdminPage {
             pluginBadge.innerHTML = `<i class="fas fa-puzzle-piece me-1"></i>${i18n.t('admin.total_label')}: ${res.total_all} ${res.total_all === 1 ? i18n.t('common.plugin') : i18n.t('common.plugins')}`;
         }
         this.pluginResultCount.textContent = i18n.t('admin.filter_result', { count: res.total, total: res.total_all });
-        this.pluginFiltersReset.disabled = !hasFilters;
 
         if (res.plugins.length === 0) {
             this.pluginsGrid.innerHTML = `
@@ -1178,7 +1184,15 @@ class AdminPage {
     }
 
     async _refreshPluginCounts() {
+        const countsId = ++this.countsRequestId;
         const { facets } = await ApiAdmin.getPlugins({ per_page: 1 });
+        this._showCounts(countsId, facets);
+    }
+
+    /** An answer to an older request never replaces newer counts. */
+    _showCounts(requestId, facets) {
+        if (requestId < this.countsShownId) return;
+        this.countsShownId = requestId;
         this.categoryCounts = facets.categories;
         this._updateCategoryCountBadges();
         this._fillPluginFilters(facets);
@@ -1188,27 +1202,29 @@ class AdminPage {
     _fillPluginFilters(facets) {
         const byName = (a, b) => a[0].localeCompare(b[0], undefined, { numeric: true, sensitivity: 'base' });
         const lists = {
-            category: { counts: facets.categories, none: 'admin.no_category' },
+            category: { counts: facets.categories, none: 'admin.no_category', noneCount: facets.no_category },
             owner: { counts: facets.owners },
             platform: { counts: facets.platforms, name: id => PLATFORM_NAMES[id] || i18n.t('common.unknown') },
-            loader: { counts: facets.loaders, none: 'common.no_loaders' },
+            loader: { counts: facets.loaders, none: 'common.no_loaders', noneCount: facets.no_loader },
             version: { counts: facets.versions, newestFirst: true }
         };
         this.pluginFilterSelects.forEach(select => {
             const list = lists[select.dataset.filter];
             if (!list) return;
             const selected = select.value;
-            const entries = Object.entries(list.counts).filter(([value]) => value !== NO_VALUE).sort(byName);
+            const entries = Object.entries(list.counts).sort(byName);
             if (list.newestFirst) entries.reverse();
-            if (list.none && list.counts[NO_VALUE]) entries.push([NO_VALUE, list.counts[NO_VALUE]]);
+            const options = entries.map(([value, count]) =>
+                [`=${value}`, list.name ? list.name(value) : value, count]);
+            if (list.noneCount || selected === NO_VALUE) options.push([NO_VALUE, i18n.t(list.none), list.noneCount]);
             // Keep an active filter visible, also when nothing matches it any more.
-            if (selected && !entries.some(([value]) => value === selected)) entries.push([selected, 0]);
+            if (selected && !options.some(([value]) => value === selected)) {
+                const value = selected.slice(1);
+                options.push([selected, list.name ? list.name(value) : value, 0]);
+            }
 
             while (select.options.length > 1) select.remove(1);
-            entries.forEach(([value, count]) => {
-                const name = value === NO_VALUE ? i18n.t(list.none) : (list.name ? list.name(value) : value);
-                select.add(new Option(`${name} (${count})`, value));
-            });
+            options.forEach(([value, name, count]) => select.add(new Option(`${name} (${count})`, value)));
             select.value = selected;
         });
     }

@@ -35,8 +35,8 @@ class Base(unittest.TestCase):
 
 
 class TestPreferences(Base):
-    def save(self, prefs):
-        return self.app.post('/api/user/preferences', json=prefs)
+    def save(self, prefs, user='bob', **extra):
+        return self.app.post('/api/user/preferences', json={'user': user, 'preferences': prefs, **extra})
 
     def test_saved_per_account(self):
         self.login('bob')
@@ -61,6 +61,20 @@ class TestPreferences(Base):
         bob = db.users.find_one({'username': 'bob'})
         self.assertNotIn('preferences', bob)
         self.assertEqual(bob['role'], 'user')
+
+    def test_only_for_the_account_that_chose(self):
+        self.login('admin')
+        self.assertEqual(self.save({'theme': 'nether'}, user='bob').status_code, 409)
+        self.assertEqual(self.save({'theme': 'nether'}, user=None).status_code, 409)
+        self.assertEqual(db.users.count_documents({'preferences': {'$exists': True}}), 0)
+
+    def test_first_save_does_not_overwrite(self):
+        self.login('bob')
+        self.assertEqual(self.save({'theme': 'end'}, only_if_empty=True).status_code, 200)
+        self.assertEqual(self.save({'theme': 'light'}, only_if_empty=True).status_code, 409)
+        self.assertEqual(db.users.find_one({'username': 'bob'})['preferences'], {'theme': 'end'})
+        self.login('gone')
+        self.assertEqual(self.save({'theme': 'end'}, user='gone', only_if_empty=True).status_code, 404)
 
     def test_unknown_stored_values_fall_back(self):
         prefs = webserver.clean_preferences({'theme': 'removed', 'font': 'inter', 'other': 1})
@@ -109,12 +123,12 @@ class TestAdminPluginFilters(Base):
     def test_filters(self):
         cases = [
             ({'category': 'Survival'}, ['alpha', 'Beta']),
-            ({'category': '__none__'}, ['Gamma']),
+            ({'no_category': '1'}, ['Gamma']),
             ({'owner': 'bob'}, ['Beta', 'Gamma']),
             ({'platform': 'github'}, ['alpha']),
             ({'platform': 'unknown'}, ['Gamma']),
             ({'loader': 'paper'}, ['Beta']),
-            ({'loader': '__none__'}, ['alpha', 'Gamma']),
+            ({'no_loader': '1'}, ['alpha', 'Gamma']),
             ({'version': '1.21'}, ['alpha', 'Beta']),
             ({'version': '1.2'}, []),
             ({'status': 'pinned'}, ['alpha', 'Beta']),
@@ -138,8 +152,24 @@ class TestAdminPluginFilters(Base):
     def test_counts_cover_all_plugins(self):
         data = self.app.get('/admin/plugins', query_string={'owner': 'admin', 'per_page': 1, 'page': 9}).get_json()
         self.assertEqual((data['total'], data['total_all'], data['page']), (1, 3, 1))
-        self.assertEqual(data['facets']['categories'], {'Lobby': 1, 'Survival': 2, '__none__': 1})
+        self.assertEqual(data['facets']['categories'], {'Lobby': 1, 'Survival': 2})
+        self.assertEqual((data['facets']['no_category'], data['facets']['no_loader']), (1, 2))
         self.assertEqual(data['facets']['owners'], {'admin': 1, 'bob': 2})
+
+    def test_one_broken_plugin_does_not_block_the_list(self):
+        db.plugins.insert_one({
+            'title': 5, 'author': ['x'], 'owner': 'bob', 'url': 'https://example.com/broken', 'versions': 1.2,
+            'category': {'a': 1}, 'categories': [{'b': 2}, 'Lobby'], 'loaders': [{'c': 3}, 'paper'],
+            'pinned_version': {'d': 4}, 'pinned_entries': 'x'})
+        for sort in ('name_asc', 'author_asc', 'category_desc'):
+            self.assertEqual(len(self.titles(sort=sort, search='')), 4)
+        self.assertEqual(self.titles(loader='paper', category='Lobby', sort='name_asc'), ['', 'Beta'])
+
+    def test_add_plugin_keeps_only_text_loaders(self):
+        self.app.post('/add_plugin', json={'plugin_data': {
+            'url': 'https://example.com/new', 'title': 'New', 'loaders': [{'x': 1}, 'paper', None]}})
+        self.assertEqual(db.plugins.find_one({'url': 'https://example.com/new'})['loaders'], ['paper'])
+        self.assertEqual(self.app.get('/api/plugins/public').status_code, 200)
 
     def test_plain_list_and_rights_stay_the_same(self):
         self.assertEqual(len(self.app.get('/admin/plugins').get_json()), 3)

@@ -1863,7 +1863,7 @@ def auth_status():
         'role': user.get('role', 'user') if user else 'user',
         'language': user.get('language', 'nl') if user else 'nl',
         # None: this account never saved preferences.
-        'preferences': clean_preferences(user.get('preferences')) if user and user.get('preferences') else None
+        'preferences': clean_preferences(user.get('preferences')) if user and 'preferences' in user else None
     })
 
 @app.route('/api/user/language', methods=['POST'])
@@ -1919,20 +1919,34 @@ def clean_preferences(stored):
 @app.route('/api/user/preferences', methods=['POST'])
 @require_login
 def update_user_preferences():
-    """Bewaar weergavevoorkeuren op het account; alleen de meegestuurde velden wijzigen."""
+    """Bewaar weergavevoorkeuren op het account; alleen de meegestuurde velden wijzigen.
+
+    'user' is het account waarvoor de keuze gemaakt is: een ander tabblad kan
+    intussen met een ander account zijn ingelogd. Met 'only_if_empty' wordt niets
+    overschreven als het account al voorkeuren heeft. Beide geven anders een 409.
+    """
     data = request.get_json(silent=True)
-    if not isinstance(data, dict) or not data:
+    preferences = data.get('preferences') if isinstance(data, dict) else None
+    if not isinstance(preferences, dict) or not preferences:
         return jsonify({'error': 'Ongeldige voorkeuren'}), 400
-    for key, value in data.items():
+    for key, value in preferences.items():
         if key not in PREFERENCE_CHOICES or not _is_valid_preference(key, value):
             return jsonify({'error': 'Ongeldige voorkeuren'}), 400
 
+    username = session['user']
+    if data.get('user') != username:
+        return jsonify({'error': 'Er is een ander account ingelogd'}), 409
+
     try:
+        query = {'username': username}
+        if data.get('only_if_empty'):
+            query['preferences'] = {'$exists': False}
         result = db.users.update_one(
-            {'username': session['user']},
-            {'$set': {f'preferences.{key}': value for key, value in data.items()}}
+            query, {'$set': {f'preferences.{key}': value for key, value in preferences.items()}}
         )
         if result.matched_count == 0:
+            if db.users.find_one({'username': username}, {'_id': 1}):
+                return jsonify({'error': 'Dit account heeft al voorkeuren'}), 409
             return jsonify({'error': 'Gebruiker niet gevonden'}), 404
         return jsonify({'success': True})
     except Exception as e:
@@ -2263,6 +2277,22 @@ def admin_change_role(username):
         return jsonify({'error': 'Gebruiker niet gevonden of intussen gewijzigd; laad de lijst opnieuw'}), 409
     return jsonify({'success': True})
 
+def _text_list(value):
+    """Alleen de niet-lege teksten uit een lijst; al het andere valt weg."""
+    return [v for v in value if isinstance(v, str) and v] if isinstance(value, list) else []
+
+
+def _with_clean_metadata(plugin):
+    """Kopie met bruikbare types, zodat één kapot document de adminlijst niet blokkeert."""
+    clean = dict(plugin)
+    for field in ('title', 'author', 'owner', 'url', 'description', 'category', 'versions'):
+        if not isinstance(clean.get(field), str):
+            clean[field] = ''
+    for field in ('categories', 'tags', 'loaders'):
+        clean[field] = _text_list(clean.get(field))
+    return clean
+
+
 def _all_plugin_categories(plugin):
     """Alle categorieën van een plugin, ook als 'category' niet in 'categories' staat."""
     cats = extract_plugin_categories(plugin)
@@ -2273,8 +2303,8 @@ def _all_plugin_categories(plugin):
 
 def _plugin_pins(plugin):
     """Alle pins die ergens gelden: per categorie, of globaal zonder categorie."""
-    pins = {get_effective_pinned_version(plugin, cat) for cat in _all_plugin_categories(plugin) or [None]}
-    return {pin for pin in pins if pin}
+    pins = [get_effective_pinned_version(plugin, cat) for cat in _all_plugin_categories(plugin) or [None]]
+    return {pin for pin in pins if isinstance(pin, str) and pin}
 
 
 def _version_key(version):
@@ -2296,9 +2326,6 @@ def _has_pin_update(plugin):
     return any(max(supported) > _version_key(m.group(1)) for m in pinned_games if m)
 
 
-# Filter value for "no category" / "no loader"; real names never start with "__".
-NO_VALUE = '__none__'
-
 ADMIN_PLUGIN_STATUSES = {
     'pinned': lambda p: bool(_plugin_pins(p)),
     'unpinned': lambda p: not _plugin_pins(p),
@@ -2308,11 +2335,7 @@ ADMIN_PLUGIN_STATUSES = {
 
 def _matches_choice(selected, values):
     """Vergelijk een filterkeuze met de waarden van een plugin."""
-    if not selected:
-        return True
-    if selected == NO_VALUE:
-        return not values
-    return selected in values
+    return not selected or selected in values
 
 
 def _matches_admin_filters(plugin, filters):
@@ -2321,6 +2344,11 @@ def _matches_admin_filters(plugin, filters):
             and _matches_choice(filters['platform'], [get_platform_from_url(plugin.get('url', ''))])
             and _matches_choice(filters['loader'], plugin.get('loaders') or [])
             and _matches_choice(filters['version'], str(plugin.get('versions') or '').split())):
+        return False
+    # Separate flags, because any text can be the name of a category.
+    if filters['no_category'] and _all_plugin_categories(plugin):
+        return False
+    if filters['no_loader'] and plugin.get('loaders'):
         return False
     status = ADMIN_PLUGIN_STATUSES.get(filters['status'])
     if status and not status(plugin):
@@ -2332,7 +2360,8 @@ def _matches_admin_filters(plugin, filters):
 
 def _admin_plugin_facets(plugins):
     """Aantallen per filterkeuze, over alle plugins."""
-    facets = {'categories': {}, 'owners': {}, 'platforms': {}, 'loaders': {}, 'versions': {}}
+    facets = {'categories': {}, 'owners': {}, 'platforms': {}, 'loaders': {}, 'versions': {},
+              'no_category': 0, 'no_loader': 0}
 
     def count(facet, values):
         for value in values:
@@ -2340,10 +2369,12 @@ def _admin_plugin_facets(plugins):
                 facets[facet][value] = facets[facet].get(value, 0) + 1
 
     for p in plugins:
-        count('categories', _all_plugin_categories(p) or [NO_VALUE])
+        count('categories', _all_plugin_categories(p))
+        facets['no_category'] += not _all_plugin_categories(p)
         count('owners', [p.get('owner')])
         count('platforms', [get_platform_from_url(p.get('url', ''))])
-        count('loaders', set(p.get('loaders') or []) or [NO_VALUE])
+        count('loaders', set(p.get('loaders') or []))
+        facets['no_loader'] += not p.get('loaders')
         count('versions', set(str(p.get('versions') or '').split()))
     return facets
 
@@ -2352,9 +2383,10 @@ def _admin_plugin_facets(plugins):
 @require_co_admin
 def admin_get_plugins():
     """Haal alle plugins op met optionele filters, sortering en paginering"""
-    all_plugins = load_plugins()
+    all_plugins = [_with_clean_metadata(p) for p in load_plugins()]
 
-    filter_names = ('search', 'category', 'owner', 'platform', 'loader', 'version', 'status')
+    filter_names = ('search', 'category', 'no_category', 'owner', 'platform', 'loader', 'no_loader',
+                    'version', 'status')
     filters = {name: request.args.get(name, '').strip() for name in filter_names}
     filtered_plugins = [p for p in all_plugins if _matches_admin_filters(p, filters)]
     filtered_plugins = sort_plugins(filtered_plugins, request.args.get('sort', ''))
@@ -2513,6 +2545,9 @@ def add_plugin():
                 plugin_data['pinned_version'] = pinned_version
             else:
                 plugin_data.pop('pinned_version')
+        # De lijsten op de site rekenen op een lijst met teksten.
+        if isinstance(plugin_data, dict) and 'loaders' in plugin_data:
+            plugin_data['loaders'] = _text_list(plugin_data['loaders'])
 
         if add_user_plugin(username, plugin_data):
             return jsonify({'success': True, 'message': 'Plugin succesvol toegevoegd'})
