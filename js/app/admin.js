@@ -9,7 +9,9 @@ function escapeHtml(value) {
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
-        .replace(/'/g, '&#39;');
+        .replace(/'/g, '&#39;')
+        // The browser would turn it into a newline, and the name no longer matches.
+        .replace(/\r/g, '&#13;');
 }
 
 // Option values in the filter lists: "=name" for a real value, so that no name
@@ -1342,20 +1344,20 @@ class AdminPage {
                     <div class="card-body" data-name="${safeCatName}">
                         <div class="d-flex justify-content-between align-items-center mb-3">
                             <div class="d-flex align-items-center gap-2">
-                                <h5 class="card-title mb-0">${category.name}</h5>
+                                <h5 class="card-title mb-0">${safeCatName}</h5>
                                 <span class="badge bg-info text-dark" title="${i18n.t('admin.category_plugins_count')}"><i class="fas fa-puzzle-piece me-1"></i><span class="category-count" data-name="${safeCatName}">${this._categoryCountText(category.name)}</span></span>
                             </div>
                             <button class="btn btn-danger btn-sm delete-category-btn" data-name="${safeCatName}"><i class="fas fa-trash"></i></button>
                         </div>
-                        <input type="text" class="form-control form-control-sm mb-2 category-field cat-name" value="${category.name}" data-name="${safeCatName}">
-                        <input type="text" class="form-control form-control-sm mb-2 category-field cat-image" value="${category.image_url || ''}" data-name="${safeCatName}" placeholder="${i18n.t('admin.image_url')}">
+                        <input type="text" class="form-control form-control-sm mb-2 category-field cat-name" value="${safeCatName}" data-name="${safeCatName}">
+                        <input type="text" class="form-control form-control-sm mb-2 category-field cat-image" value="${escapeHtml(category.image_url || '')}" data-name="${safeCatName}" placeholder="${i18n.t('admin.image_url')}">
                         <div class="form-check form-switch mb-2">
                             <input class="form-check-input category-field cat-show" type="checkbox" ${category.show_image ? 'checked' : ''} data-name="${safeCatName}">
                             <label class="form-check-label">${i18n.t('admin.show_image')}</label>
                         </div>
                         <div class="row g-2">
-                            <div class="col"><input type="text" class="form-control form-control-sm category-field cat-software" value="${category.software || ''}" data-name="${safeCatName}" placeholder="${i18n.t('admin.software')}"></div>
-                            <div class="col"><input type="text" class="form-control form-control-sm category-field cat-version" value="${category.version || ''}" data-name="${safeCatName}" placeholder="${i18n.t('admin.version')}"></div>
+                            <div class="col"><input type="text" class="form-control form-control-sm category-field cat-software" value="${escapeHtml(category.software || '')}" data-name="${safeCatName}" placeholder="${i18n.t('admin.software')}"></div>
+                            <div class="col"><input type="text" class="form-control form-control-sm category-field cat-version" value="${escapeHtml(category.version || '')}" data-name="${safeCatName}" placeholder="${i18n.t('admin.version')}"></div>
                         </div>
                     </div>
                 </div>

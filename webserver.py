@@ -324,9 +324,11 @@ def _owned_plugin_filter(url, owner):
 
     Een lege eigenaar staat voor plugins zonder (bruikbare) eigenaar, zoals de
     adminlijst ze toont."""
+    # MongoDB also looks inside lists (possible after restoring a backup).
     if owner:
-        return {"url": url, "owner": owner}
-    return {"url": url, "$or": [{"owner": ""}, {"owner": {"$not": {"$type": "string"}}}]}
+        return {"url": url, "owner": {"$eq": owner, "$not": {"$type": "array"}}}
+    return {"url": url, "$or": [{"owner": ""}, {"owner": {"$type": "array"}},
+                                {"owner": {"$not": {"$type": "string"}}}]}
 
 def delete_any_plugin(url, owner):
     """Verwijder plugin (admin functie)"""
@@ -449,7 +451,12 @@ def start_session(user):
 def session_user_filter():
     """Filter voor precies het account van deze sessie, voor schrijfacties: de naam
     kan sinds de controle verwijderd en opnieuw geregistreerd zijn."""
-    return _selected_user_filter(session['user'], session['uid'])
+    value = bson_loads(session['uid'], json_options=CANONICAL_JSON_OPTIONS)
+    query = {'$eq': value}
+    id_type = _bson_id_type(value)
+    if id_type:  # 42 and 42.0 are equal to MongoDB
+        query['$type'] = id_type
+    return {'username': session['user'], '_id': query}
 
 def end_session():
     session.pop('user', None)
@@ -646,13 +653,15 @@ def api_user_discord_webhook():
     webhook_url = sanitize_str(data.get('webhook_url', ''))
     enabled = bool(data.get('enabled', False))
 
-    db.users.update_one(
+    result = db.users.update_one(
         session_user_filter(),
         {"$set": {
             "discord_webhook_url": webhook_url,
             "discord_notifications_enabled": enabled
         }}
     )
+    if result.matched_count == 0:
+        return jsonify({'error': 'Gebruiker niet gevonden'}), 404
     return jsonify({'success': True, 'webhook_url': webhook_url, 'enabled': enabled})
 
 @app.route('/api/user/discord_webhook/test', methods=['POST'])
@@ -1917,7 +1926,9 @@ def update_user_language():
         return jsonify({'error': 'Ongeldige taal'}), 400
 
     try:
-        db.users.update_one(session_user_filter(), {'$set': {'language': lang}})
+        result = db.users.update_one(session_user_filter(), {'$set': {'language': lang}})
+        if result.matched_count == 0:
+            return jsonify({'error': 'Gebruiker niet gevonden'}), 404
         return jsonify({'success': True, 'language': lang})
     except Exception as e:
         _log_exception('API-actie', e)

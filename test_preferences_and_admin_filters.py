@@ -143,14 +143,14 @@ class TestSessionBelongsToOneAccount(Base):
             db.users.insert_one({'username': 'bob', 'password': 'x', 'role': 'user'})
             return user
 
-        for path, body, status in (
-                ('/api/user/preferences', {'preferences': {'theme': 'end'}}, 404),
-                ('/api/user/language', {'language': 'fr'}, 200),
-                ('/api/user/discord_webhook', {'webhook_url': 'https://example.com'}, 200)):
+        for path, body in (
+                ('/api/user/preferences', {'preferences': {'theme': 'end'}}),
+                ('/api/user/language', {'language': 'fr'}),
+                ('/api/user/discord_webhook', {'webhook_url': 'https://example.com'})):
             with self.subTest(path), patch.object(webserver, 'get_current_user', replaced_after_check):
                 self.login('bob')
                 body['account_id'] = webserver.account_id(db.users.find_one({'username': 'bob'}))
-                self.assertEqual(self.app.post(path, json=body).status_code, status)
+                self.assertEqual(self.app.post(path, json=body).status_code, 404)
                 self.assertEqual(set(db.users.find_one({'username': 'bob'})), {'_id', 'username', 'password', 'role'})
 
     def test_account_id_keeps_its_type(self):
@@ -160,6 +160,14 @@ class TestSessionBelongsToOneAccount(Base):
         db.users.delete_one({'username': 'dave'})
         db.users.insert_one({'_id': 42, 'username': 'dave', 'password': 'x', 'role': 'admin'})
         self.assertFalse(self.app.get('/auth-status').get_json()['logged_in'])
+
+    def test_unusual_restored_account_id_can_save(self):
+        db.users.insert_one({'_id': True, 'username': 'dave', 'password': 'x', 'role': 'user'})
+        self.login('dave')
+        self.assertEqual(self.app.post('/api/user/preferences', json={
+            'account_id': 'true', 'preferences': {'theme': 'end'}}).status_code, 200)
+        self.assertEqual(self.app.post('/api/user/language', json={'language': 'fr'}).status_code, 200)
+        self.assertEqual(db.users.find_one({'username': 'dave'})['language'], 'fr')
 
     def test_database_failure_is_not_a_logout(self):
         self.login('bob')
@@ -182,7 +190,7 @@ class TestAdminPluginActions(Base):
     def setUp(self):
         super().setUp()
         db.plugins.insert_many([{'url': self.URL, 'title': 'Old', 'author': 'x', **owner}
-                                for owner in ({'owner': 'bob'}, {'owner': 'admin'}, {}, {'owner': 5})])
+                                for owner in ({'owner': 'bob'}, {'owner': 'admin'}, {}, {'owner': 5}, {'owner': ['bob']})])
         self.login('admin')
 
     def titles(self):
@@ -194,13 +202,13 @@ class TestAdminPluginActions(Base):
         self.assertEqual(self.app.post(path, json=body).status_code, 400)
         self.assertEqual(self.app.post(f'{path}?owner=nobody', json=body).status_code, 404)
         self.assertEqual(self.app.post(f'{path}?owner=bob', json=body).status_code, 200)
-        self.assertEqual(self.titles(), [('bob', 'New'), ('admin', 'Old'), (None, 'Old'), (5, 'Old')])
+        self.assertEqual(self.titles(), [('bob', 'New'), ('admin', 'Old'), (None, 'Old'), (5, 'Old'), (['bob'], 'Old')])
 
     def test_delete_only_removes_the_selected_owner(self):
         path = f'/admin/plugins/{quote(self.URL, safe="")}'
         self.assertEqual(self.app.delete(path).status_code, 400)
         self.assertEqual(self.app.delete(f'{path}?owner=bob').status_code, 200)
-        self.assertEqual([owner for owner, _ in self.titles()], ['admin', None, 5])
+        self.assertEqual([owner for owner, _ in self.titles()], ['admin', None, 5, ['bob']])
         # Without a usable owner the list shows none.
         self.assertEqual(self.app.delete(f'{path}?owner=').status_code, 200)
         self.assertEqual([owner for owner, _ in self.titles()], ['admin'])
