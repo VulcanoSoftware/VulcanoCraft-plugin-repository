@@ -655,11 +655,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const host = elements.mongoHost.value.trim() || defaultHost;
     const port = elements.mongoPort.value.trim() || '27017';
     const user = elements.mongoUser.value.trim() || 'vulcano_root';
-    const pass = elements.mongoPassword.value.trim() || 'change-me-strong-mongo-password';
+    // Passwords are used exactly as written (MongoDB and create_admin.py do
+    // not trim them), so only a blank field falls back to the placeholder.
+    const keepExact = (value, fallback) => (value.trim() ? value : fallback);
+    const pass = keepExact(elements.mongoPassword.value, 'change-me-strong-mongo-password');
     const dbName = elements.mongoDbName.value.trim() || 'vulcanocraft';
     const typedFlaskKey = elements.flaskSecretKey.value.trim();
     const flaskKey = usableFlaskKey(typedFlaskKey) ? typedFlaskKey : defaultFlaskKey;
-    const adminPass = elements.adminDefaultPassword.value.trim() || 'change-me-strong-admin-password';
+    const adminPass = keepExact(elements.adminDefaultPassword.value, 'change-me-strong-admin-password');
     const cfKey = elements.curseforgeApiKey.value.trim();
     const ghToken = elements.githubToken.value.trim();
     const backups = elements.enableBackups.checked;
