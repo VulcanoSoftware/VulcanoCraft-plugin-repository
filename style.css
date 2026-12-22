@@ -1160,6 +1160,15 @@ a.change-meta-link:hover {
   color: var(--muted-text-color) !important;
 }
 
+/* The page gradient gets light near the bottom, so the footer text brings
+   its own dark background. */
+footer .text-muted {
+  display: inline-block;
+  padding: 0.5rem 1.25rem;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.65);
+}
+
 .opacity-75 {
   opacity: 0.92 !important;
 }
