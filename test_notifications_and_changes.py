@@ -86,6 +86,7 @@ class TestNotificationsAndChanges(unittest.TestCase):
         })
         with self.app.session_transaction() as sess:
             sess['user'] = 'notif_user'
+            sess['uid'] = str(db.users.find_one({'username': 'notif_user'})['_id'])
 
         clear_resp = self.app.post('/api/notifications/clear')
         self.assertEqual(clear_resp.status_code, 200)
@@ -144,6 +145,7 @@ class TestNotificationsAndChanges(unittest.TestCase):
 
         with self.app.session_transaction() as sess:
             sess['user'] = 'discord_user'
+            sess['uid'] = str(db.users.find_one({'username': 'discord_user'})['_id'])
 
         # Get initial webhook settings
         get_resp = self.app.get('/api/user/discord_webhook')

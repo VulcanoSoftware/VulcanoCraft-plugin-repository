@@ -32,6 +32,7 @@ class Base(unittest.TestCase):
     def login(self, username):
         with self.app.session_transaction() as sess:
             sess['user'] = username
+            sess['uid'] = str(db.users.find_one({'username': username})['_id'])
 
 
 class TestPreferences(Base):
@@ -73,8 +74,6 @@ class TestPreferences(Base):
         self.assertEqual(self.save({'theme': 'end'}, only_if_empty=True).status_code, 200)
         self.assertEqual(self.save({'theme': 'light'}, only_if_empty=True).status_code, 409)
         self.assertEqual(db.users.find_one({'username': 'bob'})['preferences'], {'theme': 'end'})
-        self.login('gone')
-        self.assertEqual(self.save({'theme': 'end'}, user='gone', only_if_empty=True).status_code, 404)
 
     def test_unknown_stored_values_fall_back(self):
         prefs = webserver.clean_preferences({'theme': 'removed', 'font': 'inter', 'other': 1})
@@ -100,6 +99,42 @@ class TestPreferences(Base):
         self.assertGreater(len(keys), 40)
         for lang, items in texts.items():
             self.assertEqual({k for k in keys if not items.get(k)}, set(), lang)
+
+
+class TestSessionBelongsToOneAccount(Base):
+    def setUp(self):
+        super().setUp()
+        webserver.limiter.reset()
+
+    def register_and_login(self, client):
+        account = {'username': 'carol', 'password': 'a-strong-password'}
+        self.assertEqual(client.post('/register', json=account).status_code, 200)
+        self.assertEqual(client.post('/login', json=account).status_code, 200)
+
+    def test_old_session_does_not_work_on_a_new_account_with_the_same_name(self):
+        self.register_and_login(self.app)
+        self.assertTrue(self.app.get('/auth-status').get_json()['logged_in'])
+        db.users.delete_one({'username': 'carol'})
+
+        other = app.test_client()
+        self.register_and_login(other)
+        self.assertEqual(self.app.post('/api/user/language', json={'language': 'fr'}).status_code, 401)
+        self.assertEqual(self.app.get('/auth-status').get_json(), {
+            'logged_in': False, 'username': None, 'role': 'user', 'language': 'nl', 'preferences': None})
+        self.assertEqual(other.post('/api/user/language', json={'language': 'fr'}).status_code, 200)
+
+    def test_new_admin_does_not_give_an_old_session_rights(self):
+        self.login('admin')
+        self.assertEqual(self.app.get('/admin/plugins').status_code, 200)
+        db.users.delete_one({'username': 'admin'})
+        db.users.insert_one({'username': 'admin', 'password': 'x', 'role': 'admin'})
+        self.assertEqual(self.app.get('/admin/plugins').status_code, 403)
+
+    def test_session_without_account_id_must_log_in_again(self):
+        with self.app.session_transaction() as sess:
+            sess['user'] = 'admin'
+        self.assertEqual(self.app.get('/admin/plugins').status_code, 403)
+        self.assertFalse(self.app.get('/auth-status').get_json()['logged_in'])
 
 
 class TestAdminPluginFilters(Base):

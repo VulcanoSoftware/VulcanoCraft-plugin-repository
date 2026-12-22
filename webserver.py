@@ -319,14 +319,6 @@ def delete_any_plugin(url):
         print(f"Fout bij verwijderen plugin: {e}")
         return False
 
-def load_users():
-    """Laad gebruikers"""
-    try:
-        users = list(db.users.find({}, {"_id": 0}))
-        return users
-    except Exception:
-        return []
-    
 def sanitize_str(val):
     """Ensure value is strictly a string to prevent NoSQL injection."""
     if not isinstance(val, str):
@@ -381,7 +373,7 @@ def verify_password(stored_hash, password):
 def require_login(f):
     """Decorator voor login vereiste"""
     def wrapper(*args, **kwargs):
-        if 'user' not in session:
+        if not get_current_user():
             return jsonify({'error': 'Login vereist'}), 401
         return f(*args, **kwargs)
     wrapper.__name__ = f.__name__
@@ -408,11 +400,33 @@ def require_co_admin(f):
     return wrapper
 
 def get_current_user():
-    """Haal huidige gebruiker op"""
+    """Haal huidige gebruiker op.
+
+    Een sessie hoort bij één account, niet bij een naam: na het verwijderen van
+    een account mag een oude sessie niet werken voor wie de naam later registreert.
+    """
     if 'user' not in session:
         return None
-    users = load_users()
-    return next((u for u in users if u['username'] == session['user']), None)
+    try:
+        user = db.users.find_one({'username': session['user']})
+    except Exception as e:
+        _log_exception('laden van gebruiker', e)
+        return None
+    if not user or session.get('uid') != str(user['_id']):
+        # Also sessions from before 'uid' existed: those log in once more.
+        end_session()
+        return None
+    user.pop('_id')
+    return user
+
+def start_session(user):
+    """Log een gebruiker in; 'user' is het document uit de database, met _id."""
+    session['user'] = user['username']
+    session['uid'] = str(user['_id'])
+
+def end_session():
+    session.pop('user', None)
+    session.pop('uid', None)
 
 def load_settings():
     """Laad instellingen"""
@@ -1127,8 +1141,7 @@ def login():
         if not username or not password:
             return jsonify({'error': 'Gebruikersnaam en wachtwoord vereist'}), 400
         
-        users = load_users()
-        user = next((u for u in users if u['username'] == username), None)
+        user = db.users.find_one({'username': username})
         
         if user:
             is_valid, needs_rehash = verify_password(user.get('password', ''), password)
@@ -1139,7 +1152,7 @@ def login():
                     # password changed in the meantime is never overwritten.
                     db.users.update_one({"username": username, "password": user.get('password')},
                                         {"$set": {"password": new_hash}})
-                session['user'] = user['username']
+                start_session(user)
                 return jsonify({'success': True, 'language': user.get('language', 'nl')})
 
         return jsonify({'error': 'Ongeldige inloggegevens'}), 401
@@ -1151,7 +1164,7 @@ def login():
 @app.route('/logout', methods=['POST'])
 def logout():
     """Logout gebruiker"""
-    session.pop('user', None)
+    end_session()
     return jsonify({'success': True})
 
 @app.route('/api/change-password', methods=['POST'])
@@ -1858,8 +1871,8 @@ def auth_status():
     """Check login status"""
     user = get_current_user()
     return jsonify({
-        'logged_in': 'user' in session, 
-        'username': session.get('user'),
+        'logged_in': bool(user),
+        'username': user['username'] if user else None,
         'role': user.get('role', 'user') if user else 'user',
         'language': user.get('language', 'nl') if user else 'nl',
         # None: this account never saved preferences.
@@ -1978,8 +1991,7 @@ def admin_login():
     if not username or not password:
         return jsonify({'error': 'Gebruikersnaam en wachtwoord vereist'}), 400
 
-    users = load_users()
-    user = next((u for u in users if u['username'] == username), None)
+    user = db.users.find_one({'username': username})
 
     if user:
         is_valid, needs_rehash = verify_password(user.get('password', ''), password)
@@ -1991,7 +2003,7 @@ def admin_login():
                 # Only replace the hash that was just verified.
                 db.users.update_one({"username": username, "password": user.get('password')},
                                     {"$set": {"password": new_hash}})
-            session['user'] = username
+            start_session(user)
             return jsonify({'success': True, 'role': user.get('role')})
 
     return jsonify({'error': 'Ongeldige inloggegevens'}), 401
@@ -1999,7 +2011,7 @@ def admin_login():
 @app.route('/admin/logout', methods=['POST'])
 def admin_logout():
     """Admin logout"""
-    session.pop('user', None)
+    end_session()
     return jsonify({'success': True})
 
 @app.route('/admin/check-session')
