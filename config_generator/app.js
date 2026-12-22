@@ -174,19 +174,28 @@ document.addEventListener('DOMContentLoaded', () => {
   function applyMongoCredentials(parsedKV, skipped) {
     if (parsedKV['MONGO_URI'] && parsedKV['MONGO_URI'].startsWith('mongodb://')) {
       const match = parsedKV['MONGO_URI'].match(/^mongodb:\/\/([^:]+):([^@]+)@([^:\/]+)(?::(\d+))?\/([^?]+)/);
-      // Its credentials are percent-encoded; a line break (%0A) cannot fit
-      // the single-line fields, so such a URI is skipped like other values.
-      const creds = match && [match[1], match[2]].map(part => {
-        try { return decodeURIComponent(part); } catch (e) { return null; }
-      });
-      if (match && creds.every(part => part !== null && !/[\r\n]/.test(part))) {
-        elements.mongoUser.value = creds[0];
-        elements.mongoPassword.value = creds[1];
+      if (match) {
+        // Credentials are percent-encoded. One that decodes to a line break,
+        // or does not decode, cannot fit its single-line field: skip it and
+        // report MONGO_URI, unless an explicit root value replaces it anyway.
+        const fields = [
+          [match[1], elements.mongoUser, 'MONGO_ROOT_USERNAME'],
+          [match[2], elements.mongoPassword, 'MONGO_ROOT_PASSWORD'],
+        ];
+        let bad = false;
+        fields.forEach(([part, field, explicitKey]) => {
+          let value = null;
+          try { value = decodeURIComponent(part); } catch (e) { /* invalid encoding */ }
+          if (value !== null && !/[\r\n]/.test(value)) {
+            field.value = value;
+          } else if (!parsedKV[explicitKey]) {
+            bad = true;
+          }
+        });
+        if (bad) skipped.push('MONGO_URI');
         elements.mongoHost.value = match[3];
         if (match[4]) elements.mongoPort.value = match[4];
         elements.mongoDbName.value = match[5];
-      } else if (match) {
-        skipped.push('MONGO_URI');
       }
     }
     if (parsedKV['MONGO_ROOT_USERNAME']) elements.mongoUser.value = parsedKV['MONGO_ROOT_USERNAME'];
