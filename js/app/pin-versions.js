@@ -6,7 +6,9 @@ const PRE_RELEASE_RE = /(?:^|[^a-z])(?:alpha|beta|snapshot|pre|pre-?release|prev
 export const DEFAULT_PIN_FILTERS = Object.freeze({ search: '', gameVersion: '', release: '', sort: 'version_desc' });
 
 function parseVersionParts(version) {
-    return String(version).trim().replace(/^v(?=\d)/i, '').split(/[-+._\s]+/).filter(Boolean)
+    return String(version).trim().replace(/^v(?=\d)/i, '').split(/[-+._\s]+/)
+        .flatMap(part => /^(\d*)(.*)$/.exec(part).slice(1)) // 10b is the number 10 followed by b
+        .filter(Boolean)
         .map(part => (/^\d+$/.test(part) ? Number(part) : part));
 }
 

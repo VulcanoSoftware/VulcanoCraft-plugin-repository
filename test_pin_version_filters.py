@@ -38,6 +38,11 @@ class PinVersionFiltersTestCase(unittest.TestCase):
     def test_default_is_newest_first_and_release_above_its_beta(self):
         self.assertEqual(self.names(), ['2.0.0', '2.0.0-beta.2', '1.10.0', '1.9.0', '0.5'])
 
+    def test_number_with_attached_suffix_is_compared_as_number(self):
+        names = ['1.9', '1.10b', '1.10', '1.10-beta', '1.11a', '1.0b3', '1.0b12']
+        self.assertEqual(self.run_js(f'groupVersions({json.dumps(names)}).map(g => g.pluginVersion)'),
+                         ['1.11a', '1.10', '1.10-beta', '1.10b', '1.9', '1.0b12', '1.0b3'])
+
     def test_game_versions_are_sorted_as_versions(self):
         self.assertEqual(self.run_js('listGameVersions(groups)'), ['1.21.10', '1.21.4', '1.20.1', '1.19', '1.8.8'])
 
