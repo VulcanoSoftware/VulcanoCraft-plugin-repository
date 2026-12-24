@@ -2,6 +2,7 @@ import API from './api.js';
 import UI from './ui.js';
 import i18n from './i18n.js';
 import { escapeHtml } from './escape.js';
+import { DEFAULT_PIN_FILTERS, filterAndSortGroups, groupVersions, listGameVersions } from './pin-versions.js';
 
 function ensureAlertModalExists() {
     let modalEl = document.getElementById('genericAlertModal');
@@ -117,6 +118,41 @@ function ensurePinVersionModalExists() {
 
                         <div id="pinModalVersionContent">
                             <label class="form-label fw-bold text-dark mb-2" data-i18n="modal.select_version">${i18n.t('modal.select_version')}</label>
+                            <div id="pinModalToolbar" class="p-3 mb-3 rounded-3 border shadow-sm ap-soft" style="display: none;">
+                                <label class="form-label small fw-bold text-dark mb-1" for="pinModalSearch" data-i18n="filters.search_label">${i18n.t('filters.search_label')}</label>
+                                <input type="search" id="pinModalSearch" class="form-control form-control-sm mb-2" autocomplete="off" placeholder="${i18n.t('modal.pin_search_placeholder')}" data-i18n-placeholder="modal.pin_search_placeholder">
+                                <div class="row g-2">
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-bold text-dark mb-1" for="pinModalGameFilter" data-i18n="modal.pin_game_version">${i18n.t('modal.pin_game_version')}</label>
+                                        <select id="pinModalGameFilter" class="form-select form-select-sm">
+                                            <option value="" data-i18n="filters.all_versions">${i18n.t('filters.all_versions')}</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-bold text-dark mb-1" for="pinModalReleaseFilter" data-i18n="modal.pin_release_type">${i18n.t('modal.pin_release_type')}</label>
+                                        <select id="pinModalReleaseFilter" class="form-select form-select-sm">
+                                            <option value="" data-i18n="modal.pin_release_all">${i18n.t('modal.pin_release_all')}</option>
+                                            <option value="stable" data-i18n="modal.pin_release_stable">${i18n.t('modal.pin_release_stable')}</option>
+                                            <option value="pre" data-i18n="modal.pin_release_pre">${i18n.t('modal.pin_release_pre')}</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label small fw-bold text-dark mb-1" for="pinModalSort" data-i18n="filters.sort_label">${i18n.t('filters.sort_label')}</label>
+                                        <select id="pinModalSort" class="form-select form-select-sm">
+                                            <option value="version_desc" data-i18n="modal.pin_sort_version_desc">${i18n.t('modal.pin_sort_version_desc')}</option>
+                                            <option value="version_asc" data-i18n="modal.pin_sort_version_asc">${i18n.t('modal.pin_sort_version_asc')}</option>
+                                            <option value="game_desc" data-i18n="modal.pin_sort_game_desc">${i18n.t('modal.pin_sort_game_desc')}</option>
+                                            <option value="game_count_desc" data-i18n="modal.pin_sort_game_count">${i18n.t('modal.pin_sort_game_count')}</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="d-flex align-items-center justify-content-between gap-2 mt-2">
+                                    <small id="pinModalResultCount" class="text-muted" aria-live="polite"></small>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="pinModalResetFilters">
+                                        <i class="fas fa-undo me-1"></i><span data-i18n="filters.reset">${i18n.t('filters.reset')}</span>
+                                    </button>
+                                </div>
+                            </div>
                             <div id="pinModalVersionsList" class="mb-3 pe-1" style="max-height: 320px; overflow-y: auto;"></div>
 
                             <div class="p-3 rounded-3 border shadow-sm ap-soft">
@@ -152,75 +188,63 @@ function _populatePinModalHeader(plugin, manualInputEl) {
     if (manualInputEl) manualInputEl.value = plugin.pinned_version || '';
 }
 
-function _groupVersionsByPluginVersion(versionsArray) {
-    const groups = [];
-    const map = new Map();
+const PIN_FILTER_INPUTS = {
+    search: 'pinModalSearch',
+    gameVersion: 'pinModalGameFilter',
+    release: 'pinModalReleaseFilter',
+    sort: 'pinModalSort'
+};
 
-    (versionsArray || []).forEach(item => {
-        const str = String(item).trim();
-        if (!str) return;
-        const match = str.match(/^(.+?)\s*\((.+?)\)$/);
-        let pVer = str;
-        let gVer = null;
-        if (match) {
-            pVer = match[1].trim();
-            gVer = match[2].trim();
-        }
-
-        if (!map.has(pVer)) {
-            const groupObj = { pluginVersion: pVer, gameVersions: [] };
-            map.set(pVer, groupObj);
-            groups.push(groupObj);
-        }
-
-        if (gVer && !map.get(pVer).gameVersions.includes(gVer)) {
-            map.get(pVer).gameVersions.push(gVer);
-        }
+function _showPinFilterValues(filters) {
+    Object.entries(PIN_FILTER_INPUTS).forEach(([key, id]) => {
+        document.getElementById(id).value = filters[key];
     });
-
-    const parseVersionParts = (v) => {
-        const clean = String(v).replace(/^v/i, '').trim();
-        return clean.split(/[-+.]/).map(p => {
-            const n = parseInt(p, 10);
-            return isNaN(n) ? p : n;
-        });
-    };
-
-    const compareParsed = (p1, p2) => {
-        const len = Math.max(p1.length, p2.length);
-        for (let i = 0; i < len; i++) {
-            const a = p1[i] !== undefined ? p1[i] : 0;
-            const b = p2[i] !== undefined ? p2[i] : 0;
-            if (typeof a === 'number' && typeof b === 'number') {
-                if (a > b) return 1;
-                if (a < b) return -1;
-            } else {
-                const cmp = String(a).localeCompare(String(b));
-                if (cmp > 0) return 1;
-                if (cmp < 0) return -1;
-            }
-        }
-        return 0;
-    };
-
-    groups.forEach(group => {
-        if (group.gameVersions.length > 1) {
-            group.gameVersions.sort((a, b) => compareParsed(parseVersionParts(b), parseVersionParts(a)));
-        }
-    });
-
-    groups.sort((g1, g2) => compareParsed(parseVersionParts(g2.pluginVersion), parseVersionParts(g1.pluginVersion)));
-
-    return groups;
 }
 
-function _renderPinModalVersionList(versionsListEl, versionsArray, state, manualInputEl) {
+/** Show the filters that make sense for these versions, all at their default. */
+function _setupPinModalToolbar(state) {
+    const gameSelect = document.getElementById('pinModalGameFilter');
+    const gameVersions = listGameVersions(state.groups);
+    gameSelect.length = 1; // keep "All versions"
+    gameVersions.forEach(version => gameSelect.add(new Option(version, version)));
+    gameSelect.disabled = gameVersions.length === 0;
+    document.getElementById('pinModalReleaseFilter').disabled = !state.groups.some(group => group.preRelease);
+    _showPinFilterValues(state.filters);
+    document.getElementById('pinModalToolbar').style.display = state.groups.length > 0 ? 'block' : 'none';
+}
+
+/** Connect the filters to this opening of the modal; returns a function that disconnects them. */
+function _bindPinModalToolbar(state, render) {
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const update = () => {
+        render();
+        document.getElementById('pinModalVersionsList').scrollTop = 0;
+    };
+    Object.entries(PIN_FILTER_INPUTS).forEach(([key, id]) => {
+        document.getElementById(id).addEventListener('input', (e) => {
+            state.filters[key] = e.target.value;
+            update();
+        }, options);
+    });
+    document.getElementById('pinModalResetFilters').addEventListener('click', () => {
+        state.filters = { ...DEFAULT_PIN_FILTERS };
+        _showPinFilterValues(state.filters);
+        update();
+    }, options);
+    return () => listeners.abort();
+}
+
+function _renderPinModalVersionList(versionsListEl, state, manualInputEl) {
     if (!versionsListEl) return;
     if (!state.expanded) state.expanded = {};
 
-    const groups = _groupVersionsByPluginVersion(versionsArray);
+    const groups = filterAndSortGroups(state.groups, state.filters);
+    document.getElementById('pinModalResultCount').textContent =
+        i18n.t('modal.pin_result_count', { count: groups.length, total: state.groups.length });
     if (groups.length === 0) {
-        versionsListEl.innerHTML = `<div class="small text-muted p-3 text-center bg-light rounded-3 border">${i18n.t('common.no_versions')}</div>`;
+        const emptyText = i18n.t(state.groups.length > 0 ? 'modal.pin_no_results' : 'common.no_versions');
+        versionsListEl.innerHTML = `<div class="small text-muted p-3 text-center bg-light rounded-3 border">${emptyText}</div>`;
         return;
     }
 
@@ -237,6 +261,7 @@ function _renderPinModalVersionList(versionsListEl, versionsArray, state, manual
                         <div class="d-flex align-items-center gap-2">
                             <i class="fas fa-tag ${isPluginActive ? 'text-white' : 'text-primary'}"></i>
                             <span class="fw-bold fs-6">${escapeHtml(pVer)}</span>
+                            ${group.preRelease ? `<span class="badge bg-warning text-dark">${i18n.t('modal.pin_release_pre')}</span>` : ''}
                         </div>
                         ${isPluginActive ? `<span class="badge bg-white text-primary fw-bold ms-2"><i class="fas fa-check me-1"></i>${i18n.t('modal.selected')}</span>` : `<span class="text-muted small">${i18n.t('common.pin_version')}</span>`}
                     </button>
@@ -257,7 +282,8 @@ function _renderPinModalVersionList(versionsListEl, versionsArray, state, manual
                             ${group.gameVersions.map(gv => {
                                 const fullVer = `${pVer} (${gv})`;
                                 const isGvActive = (state.selectedVersion === fullVer);
-                                return `<button type="button" class="btn btn-sm ${isGvActive ? 'btn-primary shadow-sm fw-bold' : 'btn-outline-dark'} version-badge-pill" data-fullversion="${escapeHtml(fullVer)}">
+                                const isFiltered = (state.filters.gameVersion === gv);
+                                return `<button type="button" class="btn btn-sm ${isFiltered ? 'filtered-game-version' : ''} ${isGvActive ? 'btn-primary shadow-sm fw-bold' : 'btn-outline-dark'} version-badge-pill" data-fullversion="${escapeHtml(fullVer)}">
                                     <i class="fas fa-gamepad me-1 small"></i>${escapeHtml(gv)}
                                 </button>`;
                             }).join('')}
@@ -275,7 +301,7 @@ function _renderPinModalVersionList(versionsListEl, versionsArray, state, manual
             if (manualInputEl) {
                 manualInputEl.value = pickedVer;
             }
-            _renderPinModalVersionList(versionsListEl, versionsArray, state, manualInputEl);
+            _renderPinModalVersionList(versionsListEl, state, manualInputEl);
         });
     });
 
@@ -283,7 +309,7 @@ function _renderPinModalVersionList(versionsListEl, versionsArray, state, manual
         btn.addEventListener('click', () => {
             const pVer = btn.dataset.pver;
             state.expanded[pVer] = !state.expanded[pVer];
-            _renderPinModalVersionList(versionsListEl, versionsArray, state, manualInputEl);
+            _renderPinModalVersionList(versionsListEl, state, manualInputEl);
         });
     });
 
@@ -295,7 +321,7 @@ function _renderPinModalVersionList(versionsListEl, versionsArray, state, manual
             if (manualInputEl) {
                 manualInputEl.value = pickedVer;
             }
-            _renderPinModalVersionList(versionsListEl, versionsArray, state, manualInputEl);
+            _renderPinModalVersionList(versionsListEl, state, manualInputEl);
         });
     });
 }
@@ -304,20 +330,22 @@ function _fetchPinModalVersions(plugin, state, loadingEl, versionsListEl, manual
     if (loadingEl) loadingEl.style.display = 'block';
     if (versionsListEl) versionsListEl.style.display = 'none';
 
-    API.fetchPinModalVersions(plugin.url).then(res => {
-        let list = (res && res.versions && res.versions.length > 0) ? res.versions : [];
-        if (list.length === 0 && plugin.versions) {
-            list = plugin.versions.split(/\s+/).filter(Boolean);
-        }
-        _renderPinModalVersionList(versionsListEl, list, state, manualInputEl);
-    }).catch(err => {
-        console.warn('Failed to fetch pin modal versions:', err);
-        const fallback = plugin.versions ? plugin.versions.split(/\s+/).filter(Boolean) : [];
-        _renderPinModalVersionList(versionsListEl, fallback, state, manualInputEl);
-    }).finally(() => {
+    document.getElementById('pinModalToolbar').style.display = 'none';
+
+    const showVersions = (versions) => {
+        if (state.closed) return; // the modal may already be open for another plugin
+        const list = versions.length > 0 ? versions : (plugin.versions || '').split(/\s+/);
+        state.groups = groupVersions(list);
+        _setupPinModalToolbar(state);
+        _renderPinModalVersionList(versionsListEl, state, manualInputEl);
         if (loadingEl) loadingEl.style.display = 'none';
         if (versionsListEl) versionsListEl.style.display = 'block';
-    });
+    };
+
+    API.fetchPinModalVersions(plugin.url).then(res => (res && res.versions) || []).catch(err => {
+        console.warn('Failed to fetch pin modal versions:', err);
+        return [];
+    }).then(showVersions);
 }
 
 export function showPinVersionModal(plugin, category = '') {
@@ -331,7 +359,14 @@ export function showPinVersionModal(plugin, category = '') {
 
         _populatePinModalHeader(plugin, manualInputEl);
 
-        const state = { selectedVersion: plugin.pinned_version || '' };
+        const state = {
+            selectedVersion: plugin.pinned_version || '',
+            groups: [],
+            filters: { ...DEFAULT_PIN_FILTERS },
+            closed: false
+        };
+        const unbindToolbar = _bindPinModalToolbar(state,
+            () => _renderPinModalVersionList(versionsListEl, state, manualInputEl));
         _fetchPinModalVersions(plugin, state, loadingEl, versionsListEl, manualInputEl);
 
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
@@ -368,6 +403,8 @@ export function showPinVersionModal(plugin, category = '') {
         };
 
         const onHide = () => {
+            state.closed = true;
+            unbindToolbar();
             if (saveBtn) saveBtn.removeEventListener('click', handleSave);
             if (unpinBtn) unpinBtn.removeEventListener('click', handleUnpin);
             modalEl.removeEventListener('hidden.bs.modal', onHide);
